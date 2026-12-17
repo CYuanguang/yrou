@@ -58,12 +58,10 @@ header button,footer button,.music{pointer-events:auto}
 .artist{letter-spacing:.08em;color:#eddfc6}
 .wave{height:20px;display:flex;align-items:center;justify-content:center;gap:2.5px;color:var(--gold)}
 .wave i{height:12px;display:block;width:1.5px;transform:scaleY(.42);background:currentColor}
-.wave i:nth-child(even){height:20px;animation-delay:-.6s;transform:scaleY(.55)}
-.wave i:nth-child(3){height:18px;animation-delay:-.3s;transform:scaleY(.89)}
-.wave i:nth-child(4){animation-delay:-.8s}
-.wave i:last-child{animation-delay:-.45s}
-.playing .wave i{animation-name:wave;animation-duration:.68s;animation-iteration-count:infinite;animation-direction:alternate}
-@keyframes wave{from{transform:scaleY(.28)}to{transform:scaleY(1)}}
+.wave i:nth-child(even){height:20px;transform:scaleY(.55)}
+.wave i:nth-child(3){height:18px;transform:scaleY(.89)}
+.playing .wave i{transform:scaleY(.78)}
+.playing .wave i:nth-child(even){transform:scaleY(.92)}
 #details{color:#f5e7cb;width:34px;padding-right:6px;border-radius:0 50px 50px 0}
 #details svg{width:17px;stroke-width:1.2;transition:transform .3s}
 #details[aria-expanded=true] svg{transform:rotate(180deg)}
@@ -500,7 +498,6 @@ body[data-style=particles] #dress[aria-pressed=true]{border-color:#ffddaa}
 #chapters small{color:#e1d3bc}
 #chapters [aria-current=true] small{color:inherit}
 .effects-control{margin-top:10px;padding-top:10px;font-size:13px}
-.effects-control+.effects-control{border:0;padding-top:0;margin-top:7px}
 .effects-control select{min-width:100px;text-align:center;cursor:pointer}
 #details{width:39px}
 #seek{height:24px;margin:4px 0 8px}
@@ -710,10 +707,7 @@ const glyph=(target,id)=>$(target+' use').setAttribute('href','#'+id)
 // The bundled 40 Hz score follows the original recording through seeks and repeats.
 
 const track=$('#track'),play=$('#toggle'),info=$('#playerInfo'),details=$('#details'),seek=$('#seek'),repeat=$('#repeat')
-let timer,choice='auto',pulse=0,snowDrive=0,beatGlow=0,snowTravel=0,snowWind=0,snowAt=null
-const effectsLevels={soft:.48,balanced:.85,strong:1.19}
-let effectsMode='balanced'
-try{const saved=localStorage.getItem('yrou.holiday.motion.v2');if(Object.hasOwn(effectsLevels,saved))effectsMode=saved}catch{}
+let timer,choice='auto'
 track.volume=.64
 function message(text){
  clearTimeout(timer);$('#status').textContent=text
@@ -878,7 +872,7 @@ function sampleFrame(dt){
  const next=mean>23?Math.max(.72,budget-.14):mean<15?Math.min(1,budget+.07):budget
  if(next!==budget){budget=next;sizeVillage()}
 }
-const flakes=Array.from({length:250},()=>({x:rnd(),y:rnd(),z:rnd()**2,s:rnd()*tau}))
+const flakes=Array.from({length:620},()=>({x:rnd(),y:rnd(),z:rnd()**2,s:rnd()*tau}))
 function resize(){
  W=field.clientWidth;H=field.clientHeight;vertical=portrait.matches
  ratio=Math.min(2.5,devicePixelRatio||1,Math.sqrt(4000000/(W*H)))
@@ -972,11 +966,11 @@ for(let i=0;i<(handheld?170:325);i++){let h=r()**.72;point(h,r()*tau,.034+h*.327
 function tree(time,p){
  rot+=(rotGoal-rot)*(reduce.matches?1:1-Math.exp(-clip(time-previous,0,.06)*18))
  previous=time
-let x=X,y=Y+(heartY-Y)*p,R=radius*(1+.025*S(time*3)+.035*pulse),spread=S(p*pi)
+let x=X,y=Y+(heartY-Y)*p,R=radius*(1+.025*S(time*3)),spread=S(p*pi)
 c.globalAlpha=1-p;halo(c,X,Y+L*.57,L*.32,L*.49,'#00876548')
 if(renderer)renderer(time,p,x,y,R,L,rot)
 else for(let o of points){
-let a=o.a+rot+time*.16,depth=S(a),u=o.u*L,xx=C(a)*u,yy=o.h*L+depth*u*.178,rad=L*o.z*(1+.18*depth)*(handheld?(o.z>.03?1.25:1.8):1.04)*(1+.16*pulse)
+let a=o.a+rot+time*.16,depth=S(a),u=o.u*L,xx=C(a)*u,yy=o.h*L+depth*u*.178,rad=L*o.z*(1+.18*depth)*(handheld?(o.z>.03?1.25:1.8):1.04)*(.88+.44*treeLight(clip(1-o.h)))
 let fx=x+xx*(1-p)+p*R*o.hx+spread*L*.76*C(o.n+3*p),fy=y+yy*(1-p)+p*R*o.hy+spread*L*.66*S(o.n+3*p)
 c.globalAlpha=(.55+.4*S(o.n+time*2.4)**2)*(.64+.35*depth)*(1-.6*spread)
 glow(fx,fy,rad*(1-p)+p*(o.z*R*1.5+(handheld?4.05:3)),p>.52?(o.k===4?6:o.k===5?3:1):o.k)
@@ -1029,24 +1023,29 @@ glow(X,Y,L*.19,1);halo(c,X,Y,L*.32,2,'#ffca6caa');c.globalAlpha=1
  return {prepare,resize,render,hit,turn,button,drag:dx=>{rotGoal+=dx*.012}}
 }
 
+// The flat starlight scene and the non-WebGL fallback use the same small
+// stepped silhouettes and wind as the 3D scene, with depth-scaled drift.
 function snow(t){
- const dt=snowAt===null?0:clip(t-snowAt,0,.075)
- snowAt=t
- if(!reduce.matches){snowTravel+=dt*(1+.73*snowDrive+.19*beatGlow);snowWind+=dt*(1+.48*snowDrive)}
- const speed=reduce.matches?0:snowTravel,wind=reduce.matches?0:snowWind
- const count=vertical?116:Math.min(250,Math.floor(W/6))
+ const count=vertical?235:Math.min(flakes.length,Math.ceil(W*H/1950))
+ const wind=2.6*sin(t*.23)+.52*sin(t*.68)
+ const unit=Math.min(1.35,Math.max(.7,H/820))
  ctx.globalCompositeOperation='source-over'
  for(let i=0;i<count;i++){
   const {x,y,z,s}=flakes[i]
-  const py=((y+speed*(14+z*46)/(H+40))%1)*(H+40)-20
-  const px=((x+wind*(3+z*7)/(W+40))%1)*(W+40)-20+(8+z*18)*sin(s+speed*.58)
-  const a=clip((.3+.64*z)*(.78+.22*cos(t*1.7+s))*(1+.19*snowDrive+.39*beatGlow))
-  ctx.globalAlpha=a*(px>wreath.x-wreath.r*.78&&px<wreath.x+wreath.r*.78&&py>wreath.y-.9*wreath.r&&py<wreath.y+.7*wreath.r?.43:1)
-  if(z>.76){glow(px,py,(4+z**4*8)*(1+.14*snowDrive+.36*beatGlow),3)}
-  else{ctx.fillStyle='#f5faff';ctx.beginPath();ctx.arc(px,py,.48+1.8*z,0,tau);ctx.fill()}
+  const depth=.43+1.62*z
+  const py=((y+t*(27+12*sin(s))*depth*unit/(H+40))%1)*(H+40)-20
+  const drift=(wind+sin(s+t*.88)*.69+.26*sin(s*2+t*1.24))*13*depth
+  const px=((x*(W+40)+W+40+drift)%(W+40))-20
+  const r=(.68+.48*cos(s*2)+2.8*z)*unit
+  const edge=1-step(.15,.9,Math.hypot((px-wreath.x)/wreath.r,(py-wreath.y)/wreath.r))
+  ctx.globalAlpha=(.37+.45*z)*(1-.52*edge)*(.9+.1*sin(s+t*1.6))
+  ctx.fillStyle=i%4?'#e5f3ff':'#bddaff'
+  if(r>2.55&&i%3){
+   ctx.fillRect(px-r,py-r/3,2*r,2*r/3)
+   ctx.fillRect(px-r/3,py-r,2*r/3,2*r)
+  }else ctx.fillRect(px-r*.56,py-r*.56,r*1.12,r*1.12)
  }
 }
-
 
 // Spark trails use initial velocity, linear drag and gravity.
 let bursts=[],trails=[],twinkles=[],showtime=-1,lastBloom=0,fireIndex=0
@@ -1106,7 +1105,7 @@ function ribbon(t){
  const {x,y,r}=wreath
  const time=reduce.matches?4:t-showtime
  const progress=ease(time/1.85)
- const throb=reduce.matches?1:1+.012*sin(time*2.7)+pulse*.032
+ const throb=reduce.matches?1:1+.012*sin(time*2.7)
  ctx.globalCompositeOperation='lighter'
  for(const [f,off,z,s] of dust){
   const v=f*2-1
@@ -1138,7 +1137,8 @@ function draw(t){
  atmosphere(t)
  ctx.globalCompositeOperation="lighter"
  if(mode()==='finale')ribbon(t)
- fireworks(t);snow(reduce.matches?0:t)
+ fireworks(t)
+ if(!voxel)snow(reduce.matches?0:weatherTime)
  ctx.restore()
 }
 function loop(ms){
@@ -1156,7 +1156,7 @@ function loop(ms){
 function animate(){if(!pending&&!document.hidden)pending=requestAnimationFrame(loop)}
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){cancelAnimationFrame(pending);pending=last=0}
- else{sceneTick=clock();snowAt=null;animate()}
+ else{sceneTick=clock();animate()}
 })
 reduce.addEventListener('change',animate)
 // Block village. Units are shared by the perspective camera, the GPU and the touch targets.
@@ -1167,10 +1167,15 @@ function createVillage(canvas){
  precision highp float;
  uniform vec4 cam; // cos azimuth, sin azimuth, cos elevation, sin elevation
  uniform vec4 view; // offset in clip space, scale
- uniform vec4 sound; // current track time, low, middle, high
+ uniform vec4 sound; // one light envelope, delayed with height
  uniform vec4 sky; // curtain, twilight, warmth, lamp animation
- uniform vec4 motion; // ambient time, music pulse, phase, portrait
- uniform vec3 tint;
+ uniform vec4 motion; // ambient seconds, pixel scale, title protection, portrait
+ float treeLight(float h){
+  h=clamp(h,0.,1.);
+  vec3 a=mix(sound.xyz,sound.yzw,h);
+  vec2 b=mix(a.xy,a.yz,h);
+  return mix(b.x,b.y,h);
+ }
  vec4 proj(vec3 p){
   float d=p.x*cam.y+p.z*cam.x;
   vec2 xy=vec2(p.x*cam.x-p.z*cam.y,(p.y-14.)*cam.z-d*cam.w);
@@ -1202,7 +1207,7 @@ function createVillage(canvas){
   for(const s of [shader(gl.VERTEX_SHADER,vs),shader(gl.FRAGMENT_SHADER,fs)]){gl.attachShader(p,s);gl.deleteShader(s)}
   gl.linkProgram(p)
   if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p))
-  const keys=['cam','view','sound','sky','motion','tint']
+  const keys=['cam','view','sound','sky','motion']
   return {p,loc:keys.map(k=>gl.getUniformLocation(p,k))}
  }
  const horizon=program(`
@@ -1216,7 +1221,7 @@ function createVillage(canvas){
  void main(){
   float h=uv.y;
   float x=(uv.x-.5)*view.w/view.z+.18*cam.y;
-  float time=sound.x;
+  float time=motion.x;
   float y=h+.16*motion.w;
   float band=1.-smoothstep(.18,1.,y);
   vec3 color=mix(vec3(.013,.026,.104),vec3(.065,.20,.425),band);
@@ -1224,13 +1229,12 @@ function createVillage(canvas){
   color+=skyGlow*mix(vec3(.09,.092,.17),vec3(.31,.096,.13),sky.z);
   color+=sky.y*vec3(.145,.016,.095)*band;
   float f=sin(2.2*x+.11*time)*.12+.057*sin(5.8*x-.126*time)+.031*sin(11.*x+time*.21);
-  float edge=h-(.70-.205*motion.w+f+.04*sin(time*.1)+.044*sound.z*sin(x*3.+time*.31));
+  float edge=h-(.70-.205*motion.w+f+.04*sin(time*.1));
   float streak=noise(vec2(x*38.+time*.45,h*1.45))*.48+.32*noise(vec2(x*169.-time*.36,h*1.9))+.19;
   float drape=smoothstep(-.05,.035,edge)*exp(-abs(edge)*6.8)*streak;
   float second=abs(edge+.068+.065*sin(x*5.6-time*.12));
-  vec3 ice=mix(vec3(.06,.68,.58),vec3(.39,.138,.78),clamp(.45+.38*cos(x*4.8-time*.092)+.13*sound.z-.09*sound.y,0.,1.));
-  color+=sky.x*(drape*ice*(1.10+sound.w*.83+motion.y*.46)+exp(-second*29.)*vec3(.155,.23,.39)*streak);
-  color+=sky.x*sound.w*.16*exp(-abs(edge-.12)*18.)*streak*vec3(.18,.52,.92);
+  vec3 ice=mix(vec3(.06,.68,.58),vec3(.39,.138,.78),clamp(.45+.38*cos(x*4.8-time*.092),0.,1.));
+  color+=sky.x*(drape*ice*1.19+exp(-second*29.)*vec3(.155,.23,.39)*streak);
   float veil=exp(-abs(edge-.042-.021*sin(x*16.+time*.13))*12.)*streak;
   color+=vec3(.03,.42,.35)*veil*(.4+.28*sky.x);
   color+=vec3(.14,.05,.25)*exp(-abs(edge+.02)*8.)*streak;
@@ -1247,7 +1251,7 @@ function createVillage(canvas){
    float size=.00055+.0021*hash(id+97.);
    float ray=size/(size+sp*2.);
    float shine=.64+.34*sin(motion.x*1.4+z*3425.);
-   if(z>.835)color+=shine*ray*vec3(.8,.91,1.)*(1.+sound.w*.68);
+   if(z>.835)color+=shine*ray*vec3(.8,.91,1.);
   }
   // Diffuse moonlight and a pixel-stepped lunar phase during the blue interlude.
   float diskSize=mix(.041,.024,motion.w)+.004*sky.y;
@@ -1273,6 +1277,7 @@ function createVillage(canvas){
   result=vec4(color,1.);
  }`)
  const shadowPass=program(`
+ uniform bool overhead;
  layout(location=0) in vec3 local;
  layout(location=2) in vec3 center;
  layout(location=3) in vec3 size;
@@ -1281,7 +1286,9 @@ function createVillage(canvas){
   float c=cos(params.x),s=sin(params.x);
   vec3 p=local*size;
   p.xz=mat2(c,-s,s,c)*p.xz;
-  gl_Position=vec4(moonSpace(center+p)*2.-1.,1.);
+  vec3 q=moonSpace(center+p);
+  if(overhead)q.xy=(center+p).xz/128.+.5;
+  gl_Position=vec4(q*2.-1.,1.);
  }`,`void main(){}`)
  const boxes=program(`
  layout(location=0) in vec3 local;
@@ -1333,16 +1340,14 @@ function createVillage(canvas){
   if(mat==15.||mat==16.||mat==17.||mat==18.||mat==19.)light+=vec3(.212,.11,.045);
   if(mat==22.)light=vec3(.47,.59,.78)+vec3(.29)*max(0.,n.y)+sun*.16;
   color=albedo*light;
-  if(mat==24.)color=albedo*(.955+.065*sin(motion.x*1.6+seed)+sound.z*.06);
-  if(mat==5.)color=albedo*(.91+.08*sin(seed+motion.x*2.)+.12*sound.z);
-  if(mat==6.||mat==9.){
-   float wave=.5+.5*sin(motion.x*2.6+seed*.4+center.y*.28);
-   float trace=.46+.54*smoothstep(center.y-2.,center.y+.32,sky.w*31.);
-   color=(albedo*tint)*(.84+.22*wave+.32*sound.y)*trace;
-  }
-  if(mat==7.||mat==10.)color=albedo*vec3(1.19,1.08,1.)*(.9+top*.18+sun*.15+motion.y*.19);
+  if(mat==24.)color=albedo*(.955+.065*sin(motion.x*1.6+seed));
+  if(mat==5.)color=albedo*(.91+.08*sin(seed+motion.x*2.));
+  float lightLevel=treeLight((center.y-3.)/26.);
+  if(mat==3.)color+=vec3(.066,.043,.012)*lightLevel*lightLevel;
+  if(mat==6.||mat==9.)color=albedo*(.78+.47*lightLevel+.28*sky.w);
+  if(mat==7.||mat==10.)color=albedo*vec3(1.19,1.08,1.)*(.9+top*.18+sun*.15);
   if(mat==8.)color=albedo*(.66+.47*top+.22*sun);
-   if(mat==27.)color=albedo*vec3(1.19,1.08,1.)*(1.12+top*.12);
+   if(mat==27.)color=albedo*vec3(1.19,1.08,1.)*(1.02+top*.12+sound.w*.18);
  }`,`
  uniform highp sampler2DShadow moonDepth;
  uniform highp sampler2DArray surfaces;flat in vec3 extent;uniform sampler2D lightMap;in vec3 color;in vec3 pos;in vec3 lpos;flat in vec3 face;
@@ -1397,7 +1402,7 @@ function createVillage(canvas){
    col*=vec3(.68,.73,.82)*(.52+.48*shadow);
    float light=exp(-abs(l-95.)*.024);
    float beads=.56+.25*sin(g.x*1.3+g.y)+.13*cos(g.y*1.7);
-   col+=vec3(.62,.315,.05)*light*beads*(.47+.4*sky.w+motion.y*.68);
+   col+=vec3(.62,.315,.05)*light*beads*(.72+.16*sky.w);
    col+=lm.g*vec3(.68,.357,.115);
    col*=1.-lm.r*.72;
    col+=.038*noise(g*.57);col*=1.-smoothstep(12.,40.,rad)*.17;
@@ -1412,8 +1417,8 @@ function createVillage(canvas){
    float rim=1.-smoothstep(.0,.035+width*.58,border);
    col+=rim*vec3(.076,.09,.114)*(.38+.62*cell.y);
   }
-  float haze=1.-exp(-max(depth-1.11,0.)*.92);
-  vec3 fog=vec3(.096,.172,.31)+vec3(.12,.013,.07)*sky.y+vec3(.17,.094,.101)*sky.z;
+  float haze=1.-exp(-max(depth-1.11,0.)*1.18);
+  vec3 fog=vec3(.118,.202,.365)+vec3(.12,.013,.07)*sky.y+vec3(.17,.094,.101)*sky.z;
   if(mat==5.||mat==24.)haze*=.74;else if(mat==1.||mat==8.)col*=mix(1.,.68,smoothstep(15.,35.,length(pos.xz)));
   if(mat!=27.)col=mix(col,fog,haze);
   // Warm light retains colour in bright windows.
@@ -1434,16 +1439,15 @@ function createVillage(canvas){
   vec3 point=center;
   if(params.y==10.)point.y+=sin(motion.x*2.2+params.z)*.12;
   vec4 pp=proj(point);
-  pp.xy+=v*size.x*view.zw;
+  bool bulb=params.y==6.||params.y==9.||params.y==27.;
+  float lightLevel=treeLight((point.y-3.)/26.);
+  float energy=bulb?lightLevel+.48*sky.w:0.;
+  pp.xy+=v*size.x*view.zw*(bulb?.96+.35*energy:1.);
   pp.z-=size.y/72.;
   gl_Position=pp;if(dot(pivot,cam.yx)>20.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float f=params.z*.55+motion.x*1.7+point.y*.17;
-  float strength=params.y==27.?1.:.73+.245*sin(f)+sound.w*.35;
+  float strength=bulb?.48+.78*energy:.74+.14*sin(f);
   col=albedo*strength*size.z;
-  if(params.y==6.||params.y==9.){
-   float q=smoothstep(point.y-1.,point.y+1.,sky.w*31.);
-   col*=tint*(.31+q*.7+motion.y*.57);
-  }
   tc=v;
  }`,`
  in vec2 tc;in vec3 col;out vec4 result;
@@ -1453,6 +1457,71 @@ function createVillage(canvas){
   float halo=.053*f*f/(r+.056);
   result=vec4(col*halo,1.);
  }`)
+ // Snow lives in world coordinates. Each flake has a constant settling speed
+ // and a small individual wobble on top of the shared, slowly changing wind.
+ const snowfall=program(`
+  uniform highp sampler2D roof;
+  out vec4 flake;
+  out float pixels;
+  out float shape;
+  float randomAt(uint n){
+   n=(n^(n>>16u))*0x7feb352du;
+   n=(n^(n>>15u))*0x846ca68bu;
+   return float(n^(n>>16u))*(1./4294967296.);
+  }
+  void main(){
+   uint seed=uint(gl_VertexID)*8u;
+   float time=motion.x,kind=randomAt(seed+4u),phase=randomAt(seed+5u)*6.283185;
+   float speed=1.55+1.15*randomAt(seed+3u)+.48*kind;
+   float y=mod(76.*randomAt(seed+2u)-time*speed,76.);
+   vec2 origin=vec2(randomAt(seed),randomAt(seed+1u))*184.-92.;
+   float breeze=2.6*sin(time*.23)+.52*sin(time*.68);
+   vec2 drift=vec2(breeze+.69*sin(phase+time*.88)+.26*sin(phase*2.+time*1.24),
+                   1.35*sin(time*.32+1.)+.53*cos(phase+time*.77));
+   vec2 xz=origin+drift*(.82+.26*kind);
+   vec3 p=vec3(xz.x,y,xz.y);
+   vec4 projected=proj(p);
+   gl_Position=projected;
+   float w=max(.1,projected.w);
+   if(w<.5||w>2.2||any(greaterThan(abs(projected.xy),vec2(w*1.04)))){
+    gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;
+   }
+   // A top-down depth map stops snow at the first roof, branch or gift.
+   float surface=0.;
+   if(max(abs(xz.x),abs(xz.y))<63.9){
+    surface=max(0.,(.75-textureLod(roof,xz/128.+.5,0.).r)*64.);
+   }
+   float clearance=y-surface;
+   if(clearance<-.32){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+   float diameter=(.076+.186*kind*kind)*(1.+.28*motion.w);
+   float size=diameter*motion.y/w*(1.+.31*(1.-smoothstep(.5,.92,w)));
+   gl_PointSize=clamp(size+2.,3.,32.);
+   pixels=gl_PointSize;
+   shape=kind;
+   float alpha=smoothstep(.5,.65,w)*(1.-smoothstep(.96,2.20,w));
+   alpha*=smoothstep(-.32,.22,clearance)*(1.-smoothstep(69.,76.,y));
+   alpha*=(.58+.34*kind)*(.94+.06*sin(phase+1.24*time));
+   vec2 uv=projected.xy/w*.5+.5;
+   vec2 textArea=motion.w>.5?(uv-vec2(.5,.74))/vec2(.42,.19):(uv-vec2(.28,.55))/vec2(.27,.34);
+   alpha*=mix(1.,.32+.68*smoothstep(.55,1.05,length(textArea)),motion.z);
+   // Cold fill in the distance, warm reflections close to the lights.
+   float lit=exp(-abs(length(xz)-max(1.,11.-.33*y))*.56)*(1.-smoothstep(24.,32.,y));
+   vec3 color=mix(vec3(.70,.833,1.),vec3(.97,.99,1.),1.-smoothstep(.48,1.57,w));
+   flake=vec4(mix(color,vec3(1.,.905,.72),lit*.86),alpha*min(1.,size));
+  }`,`
+  in vec4 flake;
+  in float pixels;
+  in float shape;
+  out vec4 result;
+  void main(){
+   vec2 d=abs(gl_PointCoord-.5)*pixels;
+   float r=(pixels-2.)*.5;
+   float box=max(d.x,d.y);
+   float crossShape=max(box, min(d.x,d.y)+r*.55);
+   float cut=mix(box,crossShape,smoothstep(3.7,6.1,pixels)*smoothstep(.46,.68,shape)*(1.-smoothstep(.82,.96,shape)));
+   float mask=1.-smoothstep(r-.52,r+.52,cut);
+   result=vec4(flake.rgb,flake.a*mask);
+  }`)
   // Sixteen samples on each face. Draw the timber, needles, masonry and snow
  // from small, repeating patterns so nearest filtering stays crisp up close.
  function paintBlocks(){
@@ -1939,12 +2008,32 @@ function createVillage(canvas){
  gl.useProgram(boxes.p)
  gl.uniform1i(gl.getUniformLocation(boxes.p,'moonDepth'),2)
  gl.activeTexture(gl.TEXTURE0)
+ // Cache the roof heights alongside the directional shadow map.
+ const roofBuffer=gl.createFramebuffer(),roofDepth=gl.createTexture()
+ const roofSize=Math.min(1024,shadowSize)
+ gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,roofDepth)
+ gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,roofSize,roofSize)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST)
+ gl.bindFramebuffer(gl.FRAMEBUFFER,roofBuffer)
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,roofDepth,0)
+ gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE)
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+ gl.useProgram(snowfall.p)
+ gl.uniform1i(gl.getUniformLocation(snowfall.p,'roof'),4)
+ gl.activeTexture(gl.TEXTURE0)
+ const overhead=gl.getUniformLocation(shadowPass.p,'overhead')
  let shadowDirty=true
  function bakeShadows(){
   gl.bindFramebuffer(gl.FRAMEBUFFER,moonBuffer)
   gl.viewport(0,0,shadowSize,shadowSize)
   gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE)
   gl.clear(gl.DEPTH_BUFFER_BIT);gl.useProgram(shadowPass.p)
+  gl.uniform1i(overhead,0)
+  town.draw();custom.draw()
+  gl.bindFramebuffer(gl.FRAMEBUFFER,roofBuffer)
+  gl.viewport(0,0,roofSize,roofSize)
+  gl.clear(gl.DEPTH_BUFFER_BIT);gl.uniform1i(overhead,1)
   town.draw();custom.draw()
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);shadowDirty=false
  }
@@ -2008,13 +2097,12 @@ function createVillage(canvas){
   if(nearest(x,y)!==-1)return 'tree'
   return 'sky'
  }
- function render({yaw,tilt,centerX,centerY,unit,at,bass,mid,high,aurora,dusk,warmth,lit,t,level,phase,theme}){
+ function render({yaw,tilt,centerX,centerY,unit,t,relit}){
   ca=cos(yaw);sa=sin(yaw);cb=cos(tilt);sb=sin(tilt);ox=centerX;oy=centerY;scale=unit
-  const shaderData=[[ca,sa,cb,sb],[2*ox/W-1,1-2*oy/H,unit*2/W,unit*2/H],[at,bass,mid,high],[aurora,dusk,warmth,lit],[t,level,phase,vertical?1:0]]
+  const shaderData=[[ca,sa,cb,sb],[2*ox/W-1,1-2*oy/H,unit*2/W,unit*2/H],treeLights,[.48+.14*sin(t*.084),.38-.38*cos(t*.047),.14+.07*sin(t*.062),relit],[t,unit*canvas.width/W,1-freeBlend,vertical?1:0]]
   function use(pass){
    gl.useProgram(pass.p)
    for(let i=0;i<5;i++)if(pass.loc[i])gl.uniform4fv(pass.loc[i],shaderData[i])
-   if(pass.loc[5])gl.uniform3fv(pass.loc[5],theme)
   }
   if(shadowDirty)bakeShadows()
   gl.viewport(0,0,canvas.width,canvas.height)
@@ -2026,6 +2114,9 @@ function createVillage(canvas){
   gl.bindVertexArray(null);use(horizon);gl.drawArrays(gl.TRIANGLES,0,3)
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE)
   use(shine);flares.draw(3);bright.draw(3)
+  gl.bindVertexArray(null);use(snowfall)
+  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
+  gl.drawArrays(gl.POINTS,0,11520)
   gl.disable(gl.BLEND);gl.depthMask(true);gl.bindVertexArray(null)
  }
  // Upload the tree once. One additive point draw covers all needles, garlands
@@ -2046,7 +2137,7 @@ function createVillage(canvas){
     vec2 delta=mix(branch,R*seed.zw,p)+spread*L*vec2(.76*cos(phase),.66*sin(phase));
     gl_Position=vec4((cam.xy+delta)*view.xy+vec2(-1.,1.),0.,1.);
     float weight=sky.x>.5?(point.w>.03?1.25:1.8):1.04;
-    float size=L*point.w*(1.+.18*d)*weight*(1.+.16*cam.w);
+    float size=L*point.w*(1.+.18*d)*weight*(.88+.44*treeLight(1.-point.x));
     gl_PointSize=max(1.,view.z*mix(size,point.w*R*1.5+sky.y,p));
     float flicker=sin(seed.y+t*2.4);
     alpha=(.49+.38*flicker*flicker)*(.64+.35*d)*(1.-.6*spread);
@@ -2089,7 +2180,8 @@ function createVillage(canvas){
    gl.disable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT)
    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE)
    gl.useProgram(pass.p);gl.bindVertexArray(vao)
-   gl.uniform4f(pass.loc[0],x,y,rotation,pulse)
+   gl.uniform4f(pass.loc[0],x,y,rotation,0)
+   gl.uniform4fv(pass.loc[2],treeLights)
    gl.uniform4f(pass.loc[1],2/W,-2/H,canvas.width/W,0)
    gl.uniform4f(pass.loc[3],handheld?1:0,handheld?4.05:3,0,0)
    gl.uniform4f(pass.loc[4],time,p,L,R)
@@ -2128,43 +2220,55 @@ function artIcon(key){
  return '<svg viewBox="0 0 '+width+' '+art.length+'" aria-hidden="true" shape-rendering="crispEdges">'+Object.entries(colors).map(([key,path])=>'<path fill="#'+palette[key].toString(16).padStart(6,'0')+'" d="'+path+'"/>').join('')+'</svg>'
 }
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=artIcon(el.dataset.icon))
-const phases=[[0,'初雪亮灯'],[39.3,'星河来信'],[72.9,'冬夜弯月'],[85.95,'极光漫舞'],[110.95,'流星雨'],[145.35,'许愿灯'],[163.45,'烟花盛典'],[198.4,'晚安小镇']]
+const phases=[[0,'初雪亮灯'],[39.3,'星河来信'],[72.9,'冬夜轻语'],[85.95,'灯火渐暖'],[110.95,'雪落松间'],[145.35,'林间回响'],[163.45,'满树星光'],[198.4,'晚安小镇']]
 const SCORE_RATE=40,SCORE_STRIDE=5
 let visualScore=null
-const silentScore=[0,0,0,0,0,0,0,0,0]
-const ramp=(x,a,b)=>{const s=clip((x-a)/(b-a));return s*s*(3-2*s)}
+const treeLights=new Float32Array(4)
+// Smooth the recorded dynamics in both directions so sharp attacks become
+// rounded peaks without delaying the whole song. Keep quiet passages visible
+// in the lights by measuring their contrast against a slower local average.
 function buildVisualScore(raw){
- const frames=Math.floor(raw.length/SCORE_STRIDE),values=new Float32Array(frames*9)
- let bed=0,drift=.28,kick=0,lastHit=-30,presence=0,air=0
- for(let n=0;n<frames;n++){
-  const k=n*SCORE_STRIDE,j=n*9
-  const low=raw.charCodeAt(k)/255,mid=raw.charCodeAt(k+1)/255
-  const high=raw.charCodeAt(k+3)/255,flux=raw.charCodeAt(k+4)/255
-  const upperMid=raw.charCodeAt(k+2)/255
-  const weight=.60*low+.25*mid+.15*high
-  presence+=(Math.max(mid*.80,upperMid*.74,high*.45)-presence)*.075
-  air+=(Math.max(high,upperMid*.65)-air)*.11
-  bed+=(weight-bed)*(weight>bed?.050:.022)
-  const hit=.65*flux+.35*low
-  const impulse=ramp(hit,Math.max(.28,drift+.06),Math.max(.66,drift+.35))
-  drift+=(hit-drift)*.034
-  kick*=.817
-  const accent=n-lastHit>=11&&impulse>.42&&weight>.13?impulse:0
-  if(accent){kick=Math.max(kick,accent);lastHit=n}
-  values[j]=ramp(low,.016,.87);values[j+1]=clip(Math.sqrt(mid)*.72+ramp(mid,.21,.89)*.28)
-  values[j+2]=ramp(high,.06,.79);values[j+3]=ramp(bed,.075,.87)
-  values[j+4]=kick;values[j+5]=accent;values[j+6]=flux;values[j+7]=Math.sqrt(presence);values[j+8]=Math.sqrt(air)
+ const levels=new Float32Array(Math.floor(raw.length/SCORE_STRIDE))
+ for(let i=0;i<levels.length;i++){
+  const k=i*SCORE_STRIDE
+  levels[i]=(.32*raw.charCodeAt(k)+.43*raw.charCodeAt(k+1)+.17*raw.charCodeAt(k+2)+.08*raw.charCodeAt(k+3))/255
  }
- return values
+ function smooth(values,seconds){
+  const a=1-Math.exp(-1/(SCORE_RATE*seconds))
+  for(let i=1;i<values.length;i++)values[i]=blend(values[i-1],values[i],a)
+  for(let i=values.length-2;i>=0;i--)values[i]=blend(values[i+1],values[i],a)
+ }
+ const phrase=levels.slice()
+ smooth(phrase,1.65);smooth(levels,.115)
+ for(let i=0;i<levels.length;i++){
+  const energy=levels[i],relative=(energy-phrase[i])/(phrase[i]+.17)
+  levels[i]=step(.008,.105,energy)*clip(.17+.83*energy+1.27*relative)
+ }
+ return levels
 }
-function readVisualScore(values,seconds,out){
- if(!values?.length||!Number.isFinite(seconds))return silentScore
- const time=clip(seconds*SCORE_RATE,0,values.length/9-1),n=Math.floor(time),f=time-n
- const i=n*9,j=Math.min(i+9,values.length-9)
- for(let k=0;k<9;k++)out[k]=blend(values[i+k],values[j+k],f)
- return out
+// Four samples of the same curve travel from the bottom garland to the star.
+// Keep the filter state through pauses, chapter jumps and changes of format.
+function updateTreeLights(at,dt){
+ if(reduce.matches){treeLights.fill(0);return}
+ const playing=visualScore?.length&&!track.paused&&!track.ended&&track.readyState>=2
+ for(let i=0;i<4;i++){
+  let target=0
+  if(playing){
+   const frame=clip((at-i*.205)*SCORE_RATE,0,visualScore.length-1)
+   const n=Math.floor(frame)
+   target=blend(visualScore[n],visualScore[Math.min(n+1,visualScore.length-1)],frame-n)
+  }
+  const current=treeLights[i]
+  const response=target>current?.14:.26
+  const change=(target-current)*(1-Math.exp(-dt/response))
+  treeLights[i]=current+clip(change,-1.48*dt,1.75*dt)
+ }
 }
-const soundFrame=silentScore.slice(),envelope=silentScore.slice()
+function treeLight(height){
+ const a=blend(treeLights[0],treeLights[1],height),b=blend(treeLights[1],treeLights[2],height)
+ const c=blend(treeLights[2],treeLights[3],height)
+ return blend(blend(a,b,height),blend(b,c,height),height)
+}
 function loadScore(){
  window.yrouLevels=data=>{visualScore=buildVisualScore(atob(data));delete window.yrouLevels;animate()}
  const sheet=document.createElement('script')
@@ -2172,10 +2276,6 @@ function loadScore(){
  document.head.appendChild(sheet)
 }
 const score=$('#score'),chapters=$('#chapters'),bar=$('.bar')
-const effectsControl=document.createElement('label')
-effectsControl.className='effects-control'
-effectsControl.innerHTML='<span>\u97f3\u4e50\u7279\u6548</span><select aria-label="\u97f3\u4e50\u7279\u6548\u5f3a\u5ea6"><option value="soft">\u67d4\u548c</option><option value="balanced">\u5747\u8861</option><option value="strong">\u6c89\u6d78</option></select>'
-info.append(effectsControl)
 const detailControl=document.createElement('label')
 detailControl.className='effects-control'
 detailControl.innerHTML='<span>场景画质</span><select aria-label="场景画质" id="sceneQuality"><option value="auto">自动</option><option value="fine">高清</option><option value="light">流畅</option></select>'
@@ -2188,9 +2288,6 @@ detailSelect.onchange=()=>{
  budget=1;frameTotal=frameCount=0
  resizePending=true;animate()
 }
-const effectsSelect=effectsControl.querySelector('select')
-effectsSelect.value=effectsMode
-effectsSelect.addEventListener('change',()=>{effectsMode=effectsSelect.value;try{localStorage.setItem('yrou.holiday.motion.v2',effectsMode)}catch{}animate()})
 for(const [j,[at,title]] of phases.entries()){
  const btn=document.createElement('button')
  btn.innerHTML='<small>'+stamp(at)+'</small>'+title
@@ -2502,8 +2599,6 @@ document.addEventListener('keydown',e=>{
 
 
 
-// Each section is evaluated from playback time, including after a seek or a loop.
-const starsMap=[[0,0],[.16,.05],[.23,-.1],[.37,-.06],[.51,.16],[.48,.4],[.68,.52],[.86,.4],[.97,.46]]
 // Lowercase yrou, including the descending tail of y.
 const tinyName=[
  'x...x.x.xxx..xxx..x...x',
@@ -2513,107 +2608,39 @@ const tinyName=[
  '....x.x......xxx...xxxx',
  'x...x..................',
  '.xxx...................']
-const lanterns=Array.from({length:30},(_,i)=>[rnd(),rnd(),.54+rnd()*.65,i])
-let firedAt=-10,lastMusic=0,rolling=false,shineText=false,orbitYaw=.17,orbitTilt=.042
+let rolling=false,shineText=false,weatherTime=0
 function atmosphere(t){
  const at=track.currentTime
  updateScore(at)
- const live=!reduce.matches&&!track.paused&&!track.seeking&&!track.ended
- const bands=live?readVisualScore(visualScore,at,soundFrame):silentScore
- const stepTime=clip(t-sceneTick,0,.08)
- for(let i=0;i<envelope.length;i++){
-  const speed=bands[i]>envelope[i]?(i===4?45:24):10
-  envelope[i]+=(bands[i]-envelope[i])*(reduce.matches?1:1-Math.exp(-speed*stepTime))
- }
- const [low,voice,sparkleBand,energy,attack,,,presence,air]=envelope
- const intensity=effectsLevels[effectsMode]
- const bass=clip(low*intensity),mid=clip((voice*.76+presence*.24)*intensity),high=clip((sparkleBand*.64+air*.36)*intensity)
- const drive=clip(energy*intensity),kick=clip(attack*intensity)
- beatGlow=kick
- snowDrive=live?clip(drive*.74+air*.24+presence*.18):0
  const dt=clip(t-sceneTick,0,.065)
- const smooth=reduce.matches?1:1-Math.exp(-dt*7.8)
  sceneTick=t
- // Fast accents sit over slower phrase energy; pauses and reduced-motion stay calm.
- const strength=clip(drive*.65+bass*.24+high*.14+kick*.43+mid*.13,0,1.26)
- pulse=live?strength:0
+ updateTreeLights(at,dt)
+ if(!reduce.matches)weatherTime+=dt
+ const ambient=reduce.matches?0:weatherTime
+ const smooth=reduce.matches?1:1-Math.exp(-dt*7.8)
  const smoothMove=reduce.matches?1:1-Math.exp(-dt*(pointers.size?23:11))
  spin+=(spinGoal-spin)*smoothMove;lift+=(liftGoal-lift)*smoothMove;zoom+=(zoomGoal-zoom)*smoothMove
  freeBlend+=((viewMode?1:0)-freeBlend)*smooth
  rolling=Math.abs(freeBlend-(viewMode?1:0))+Math.abs(spinGoal-spin)+Math.abs(liftGoal-lift)+Math.abs(zoomGoal-zoom)>.002
- const atScene=reduce.matches?phases[stage][0]+6:at
- const arctic=wave(32,52,63,74,atScene),lightSong=wave(79,97,139,147,atScene),rockets=wave(155,167,194,204,atScene)
- const twilight=wave(59,76,89,108,atScene)+wave(140,151,160,173,atScene)+wave(183,203,217,231,atScene)
- const heat=wave(0,16,34,48,atScene)*.48+rockets*.93+wave(138,149,162,172,atScene)*.36
- const haze=.37+.35*arctic+.62*lightSong+.35*rockets+.5*wave(201,213,216,230,atScene)+.22*mid+.20*high
- const sparkle=relight?wave(0,.2,2.6,3.86,t-relight):0
- const lit=.43+.57*step(0,38.5,atScene)-.68*wave(65,75,81,91,atScene)-.41*wave(142,146,152,165,atScene)-.79*step(215,231.5,atScene)
+ // Weather, camera, moon and aurora have their own continuous clock.
+ // Changing a song chapter never changes the viewpoint or spawns effects.
  if(voxel){
   if(viewMode)studioInset=viewMode==='decorate'?172:122
-  const cycle=atScene*tau/231.59
-  const baseYaw=.17+.286*sin(2*cycle)+.054*sin(5*cycle)
-  orbitYaw+=(baseYaw-orbitYaw)*smooth
-  orbitTilt+=(.042+.036*sin(cycle*3)+.046*twilight-orbitTilt)*smooth
-  const yaw=spin+blend(orbitYaw,.175,freeBlend)
-  const elevation=lift+blend(orbitTilt,.136,freeBlend)
+  const cycle=ambient*tau/248
+  const yaw=spin+blend(.17+.155*sin(2*cycle),.175,freeBlend)
+  const elevation=lift+blend(.042+.02*sin(cycle*3),.136,freeBlend)
   const sceneSize=vertical?Math.min(H*(H<710?.0119:.01272),W*.031):Math.min(H*.02185,W*.034)
   const studioSize=vertical?Math.min(W*.0353,(H-studioInset)*.0255):Math.min(W*.031,H*.0205)
-  const u=blend(sceneSize*(1+.018*arctic+.018*lightSong-.028*rockets),studioSize,freeBlend)*zoom
+  const u=blend(sceneSize,studioSize,freeBlend)*zoom
   const cx=blend(W*(vertical?.5:.712),W*.5,freeBlend)
   const cy=blend(H*(vertical?.636:.461),H*(vertical?.435:.432),freeBlend)
-  blockWorld.render({yaw,tilt:elevation,centerX:cx,centerY:cy,unit:u,at:atScene,
-    bass,mid,high,aurora:haze*(1+.35*drive+.18*kick),dusk:twilight,warmth:heat,lit:lit+sparkle+.22*drive,t:reduce.matches?0:t,level:pulse,phase:stage,
-    theme:[1-lightSong*.25,1-.18*rockets,1+.8*lightSong+.38*twilight]})
+  const relit=relight?wave(0,.42,2.6,4.4,t-relight):0
+  blockWorld.render({yaw,tilt:elevation,centerX:cx,centerY:cy,unit:u,t:ambient,relit})
   star=blockWorld.project(0,29.31,0)
   ctx.globalCompositeOperation='lighter'
-   ctx.globalAlpha=.45
-   glow(star[0],star[1],u*4.8,0)
-  const swirl=Math.min(1,.5*wave(10,28,47,65,atScene)+.84*lightSong+rockets+sparkle+.55*drive+.16*mid+.25*kick)
-  if(swirl>.001)for(let i=0;i<234;i++){
-   const f=(i/234+atScene*.017)%1,angle=f*tau*3.31+atScene*.56+.63*high*sin(f*pi)+.20*kick
-   const rad=12.36*(1-f)+1.3
-   const [x,y,z]=blockWorld.project(rad*sin(angle),3.2+f*25.8,rad*cos(angle))
-   if(z<1)continue
-   ctx.globalAlpha=clip(swirl*(.57+.36*sin(i*7.23+atScene*3))*(1+.37*kick))
-   glow(x,y,(i%9===0?.81:.28)*u*(1+.35*drive+.45*kick),lightSong>.6?3:1)
-   if(i%9===0)spark(x,y,u*.34)
-  }
+  ctx.globalAlpha=.32+.32*treeLights[3]+.18*relit
+  glow(star[0],star[1],u*4.8,0)
  }else particles.render(t)
- ctx.globalCompositeOperation='lighter'
- if(live&&!viewMode&&!whisper)drawMusicSky(atScene,mid,high,kick,presence*intensity,drive)
- const constellate=arctic+.53*wave(193,201,219,231,atScene)
- if(constellate>.01){
-  const len=Math.min(W*.25,H*.29)
-  let prev=null
-  for(let [i,[u,v]] of starsMap.entries()){
-   const px=W*(vertical?.69:.438)+(vertical?.62:1)*u*len
-   const py=H*(vertical?.175:.22)+len*(v+.06*sin(atScene*.13+i))
-   ctx.globalAlpha=constellate*clip((atScene>120?1:(atScene-36)*.27-.4*i))
-   if(prev){ctx.strokeStyle='#ffe5a866';ctx.lineWidth=.8;ctx.beginPath();ctx.moveTo(...prev);ctx.lineTo(px,py);ctx.stroke()}
-   glow(px,py,13,1);spark(px,py,4+2*cos(i+atScene))
-   prev=[px,py]
-  }
- }
- const shower=wave(107,116,140,148,atScene)
- if(shower>.01&&!reduce.matches){
-  for(let i=0;i<13;i++){
-   const f=(atScene*(.39+.018*i)+i*.127)%1
-   const px=W*((i*1.599+1.44)%1.24+.16-.55*f),py=H*(-.17+.72*f)
-   const trail=ctx.createLinearGradient(px,py,px+.12*W,py-.148*H)
-   trail.addColorStop(0,i%2===0?'#fff4c6':'#9cefff');trail.addColorStop(1,'#d4dcff00')
-   ctx.globalAlpha=clip(sin(pi*f)**2*shower*(.71+high*.67+kick*.38))
-   ctx.strokeStyle=trail;ctx.lineWidth=1+i%2;ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px+.12*W,py-.148*H);ctx.stroke()
-   glow(px,py,15,i%2?1:3);spark(px,py,5)
-  }
- }
- const liftLights=wave(143,150,160.8,168,atScene)
- if(liftLights>.001)for(const [u,v,r,i] of lanterns){
-   const f=(v+(atScene-144)*(.037+.012*r))%1
-   const x=(u+sin(i*2.54+f*4)*.056)*W
-   const y=H*((vertical?.91:.79)-f*.88)
-   if(!vertical&&x>.56*W&&x<.83*W&&y>.3*H&&i%2)continue
-   lantern(x,y,r*clip(H*.012,6,16)*(1.15-.72*f),clip(liftLights*clip(8*f)*(.84+.28*mid+.24*kick)))
- }
  if(whisper){
   const age=t-whisper.t
   const q=reduce.matches?(vertical?.735:.46):1-(1-clip(age/10))**2
@@ -2631,7 +2658,7 @@ function atmosphere(t){
   ctx.fillStyle='#ffe4a4';ctx.fillText(whisper.text,px,y+48,span-16)
   if(age>9.25)endWish()
  }
- const nameLevel=Math.max(wave(0,1.88,7.4,8.65,t-flashTime),wave(174,177.75,184.5,188,atScene))
+ const nameLevel=wave(0,1.88,7.4,8.65,t-flashTime)
  const lightName=!whisper&&nameLevel>.01&&mode()==='greeting'&&!viewMode
  if(lightName!==shineText){shineText=lightName;root.classList.toggle('skyName',lightName)}
  if(lightName){
@@ -2647,41 +2674,6 @@ function atmosphere(t){
    if((j*4+i)%7===0)spark(u,v,size*.825)
   }))
  }
- if(live&&visualScore&&at>lastMusic&&at-lastMusic<.25&&!viewMode&&!whisper){
-  let accent=0
-  const end=Math.min(Math.floor(at*SCORE_RATE),visualScore.length/9-1)
-  for(let n=Math.floor(lastMusic*SCORE_RATE)+1;n<=end;n++)accent=Math.max(accent,visualScore[n*9+5])
-  const opening=lastMusic<39.3&&at>=39.3
-  if(at-firedAt>1.16&&(opening||(stage===6&&accent>.55))){
-   firedAt=at
-   burst((fireIndex%2?.12+rnd()*.36:.57+rnd()*.35)*W,(.085+rnd()*.33)*H,.69+.42*bass+.35*accent,fireIndex%4===0)
-  }
- }else if(at<lastMusic-.02||at-lastMusic>=.25)firedAt=-20
- lastMusic=at
-}
-// Layered sky response stays local to the sky: no full-screen flashes.
-function drawMusicSky(at,mid,high,kick,presence,drive){
- const warmth=wave(134,148,193,213,at),winter=wave(31,49,118,149,at)
- const floor=clip(.067+presence*.19+drive*.13)
- const field=Math.min(W,H), count=vertical?12:19
- ctx.save();ctx.globalCompositeOperation="lighter"
- for(let i=0;i<count;i++){
-  const seed=i*.618033988749895,slide=at*(.031+(i%5)*.007)
-  const phase=(slide+i*.167)%1, rise=sin(pi*phase)**2
-  const u=((seed%1)+.027*sin(at*.38+i))%1, x=(.075+.85*u)*W
-  const y=H*(.075+.27*((i*.381966)%1)-.047*phase)
-  const size=field*(.007+.010*high+.008*kick)*(i%4===0?1.35:.78)
-  ctx.globalAlpha=clip(rise*(floor+.17*high+.19*kick))
-  glow(x,y,size,warmth>.53?1:winter>.34?3:0)
-  if(i%5===0&&high+kick>.39)spark(x,y,size*.78,warmth>.6?1:3)
- }
- if(kick>.42&&drive>.22){
-  const p=1-kick,x=W*(vertical?.5:.70),y=H*(vertical?.37:.22)
-  ctx.globalAlpha=clip((kick-.42)*.28);ctx.lineWidth=Math.max(.8,field*.0018)
-  ctx.strokeStyle=warmth>.55?"#ffd784":"#9ee5ff";ctx.beginPath()
-  ctx.ellipse(x,y,field*(.10+p*.27),field*(.031+p*.058),-.12,pi*1.10,pi*1.88);ctx.stroke()
- }
- ctx.restore()
 }
 function lantern(x,y,r,opacity){
  ctx.save()
@@ -2734,7 +2726,7 @@ document.addEventListener('keydown',e=>{
  else if(!viewMode&&mode()!=='greeting')home()
 })
 track.addEventListener('timeupdate',()=>{if(reduce.matches)animate()})
-track.addEventListener('seeked',()=>{bursts.length=0;lastMusic=track.currentTime;firedAt=lastMusic;animate()})
+track.addEventListener('seeked',animate)
 initVillage()
 addEventListener('resize',()=>{resizePending=true;animate()});resize();animate()
 if(track.paused)startTrack(true)
