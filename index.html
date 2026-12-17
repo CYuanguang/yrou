@@ -1102,10 +1102,15 @@ function createVillage(canvas){
   else moon.x-=.28*(1.-smoothstep(.01,.4,abs(view.x)));
   float md=length(moon);
   color+=exp(-md*15.)*vec3(.11,.17,.23);
-  vec2 cell=floor(moon/diskSize*9.+.5)/9.;
-  if(length(cell)<1.&&length(cell-vec2(.405+.58*sky.y,.27))>.865){
-    color=mix(vec3(1.,.925,.72),vec3(.89,.961,1.),sky.y)-.09*hash(cell);
+  vec2 grid=floor(moon/diskSize*8.);
+  if(max(abs(grid.x+.5),abs(grid.y+.5))<8.){
+   float crater=hash(floor(grid/2.));
+   float ink=.996-.06*hash(grid)-.16*step(.83,crater)-.12*step(.96,crater);
+   color=ink*mix(vec3(.96,.957,.876),vec3(.74,.865,1.),sky.y);
   }
+  vec2 cloudUV=vec2(floor(x*34.+time*.45)*.12,floor(h*70.)*.46);
+  float mist=smoothstep(.63,.76,noise(cloudUV))*(1.-smoothstep(.025,.119,abs(y-.566)));
+  color=mix(color,vec3(.22,.297,.46),mist*.24);
   result=vec4(color,1.);
  }`)
  const boxes=program(`
@@ -1122,7 +1127,7 @@ function createVillage(canvas){
  flat out float mat;
  out float depth;
  flat out float seed;
- flat out vec3 face;
+ flat out vec3 face;flat out vec3 extent;
  void main(){
   float c=cos(params.x),s=sin(params.x);
   mat=params.y;seed=params.z;
@@ -1135,26 +1140,29 @@ function createVillage(canvas){
   if(mat==11.)p.y+=.24*sin(6.*motion.x)*max(0.,1.-mod(motion.x,6.));
   if(mat==13.)p.y+=.07*sin(2.*motion.x+seed);
   gl_Position=proj(p);if(dot(pivot,cam.yx)>20.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  face=normal;pos=p;lpos=local*size;depth=gl_Position.w;
+  face=normal;extent=size;pos=p;lpos=local*size;depth=gl_Position.w;
   float sun=dot(n,normalize(vec3(-.64,1.,.48)));
   float top=max(0.,n.y);
   vec3 light=vec3(.44,.49,.67)+sun*vec3(.31,.32,.33)+top*vec3(.13,.15,.16);
   float radius=length(center.xz);
   float warmth=max(0.,1.-radius*.071);
   float frost=smoothstep(.23,.83,sky.y);
-  if(mat==1.||mat==2.){
+  if(mat==1.||mat==2.||mat==20.||mat==23.){
    light=vec3(.31,.47,.73)+sun*vec3(.27,.27,.21)+top*vec3(.11,.09,.12);
    light+=vec3(.21,.068,.04)*sky.z;
    light+=vec3(-.06,.024,.024)*frost;
   }
-  if(mat==3.){
+  if(mat==3.||mat==21.){
    light=vec3(.57,.63,.8)+sun*vec3(.31,.36,.34)+top*.235;
    light*=.74+.26*clamp((center.y-4.)*.1,0.,1.);
   }
   if(mat==4.||mat==11.||mat==13.)light+=vec3(.4,.24,.088);
   if(mat==14.)light+=vec3(.43,.195,.01)*(1.+n.y*.4);
   if(mat==0.&&radius>13.)light+=vec3(.22,.1,.04)*max(0.,n.z);
+  if(mat==15.||mat==16.||mat==17.||mat==18.||mat==19.)light+=vec3(.212,.11,.045);
+  if(mat==22.)light=vec3(.47,.59,.78)+vec3(.29)*max(0.,n.y)+sun*.16;
   color=albedo*light;
+  if(mat==24.)color=albedo*(.955+.065*sin(motion.x*1.6+seed)+sound.z*.06);
   if(mat==5.)color=albedo*(.91+.08*sin(seed+motion.x*2.)+.12*sound.z);
   if(mat==6.||mat==9.){
    float wave=.5+.5*sin(motion.x*2.6+seed*.4+center.y*.28);
@@ -1164,31 +1172,62 @@ function createVillage(canvas){
   if(mat==7.||mat==10.)color=albedo*vec3(1.19,1.08,1.)*(.9+top*.18+sun*.15+motion.y*.19);
   if(mat==8.)color=albedo*(.66+.47*top+.22*sun);
  }`,`
- uniform sampler2D lightMap;in vec3 color;in vec3 pos;in vec3 lpos;flat in vec3 face;
+ uniform highp sampler2DArray surfaces;flat in vec3 extent;uniform sampler2D lightMap;in vec3 color;in vec3 pos;in vec3 lpos;flat in vec3 face;
  flat in float mat;in float depth;flat in float seed;
  out vec4 result;
  void main(){
   vec3 col=color;
-  vec2 tile=face.y!=0.?lpos.xz:vec2(lpos.x+lpos.z,lpos.y);
-  if(mat<5.||mat>10.){
-   float pattern=hash(floor(tile*(mat==3.?6.:3.))+seed);
-   col*=.915+pattern*.161;
-   if(mat==0.&&face.y==0.)col*=.88+.12*step(.06,fract(tile.y*2.));
+  vec2 tile=face.y!=0.?lpos.xz:vec2(face.x!=0.?lpos.z:lpos.x,lpos.y);
+  vec2 dimensions=face.y!=0.?extent.xz:vec2(face.x!=0.?extent.z:extent.x,extent.y);
+  vec2 uv=(tile+dimensions*.5);
+  bool side=face.y==0.;
+  vec2 cell=uv/max(dimensions,vec2(.01));
+  vec2 st=uv/1.35;
+  float id=-1.;
+  if(mat==1.||mat==2.){id=6.;st=tile/1.35;}
+  if(mat==3.||mat==21.){id=0.;st=mat==3.?cell+.25*floor(mod(seed,4.)):uv/1.24;}
+  if(mat==15.){id=side?1.:2.;st=side?vec2(cell.x,st.y):cell;}
+  if(mat==16.)id=3.;
+  if(mat==17.)id=4.;
+  if(mat==18.)id=5.;
+  if(mat==19.)id=8.;
+  if(mat==20.){id=side?7.:6.;st.y=side?cell.y:st.y;}
+  if(mat==22.){id=side?10.:6.;st=side?vec2(st.x,cell.y):st;}
+  if(mat==23.){id=5.;st=tile/1.92;}
+  if(mat==24.){id=9.;st=cell;}
+  if(mat==25.)id=11.;
+  if(mat==26.)id=12.;
+  if(id>=0.){
+   col*=texture(surfaces,vec3(st,id)).rgb*1.604;
+   if(mat==3.||mat==21.){
+    float edge=side?cell.y:1.;
+    col*=.82+.26*smoothstep(.0,.65,edge);
+    if(mat==3.)col+=vec3(.014,.025,.044)*max(face.y,0.);
+   }
+   if(mat==15.||mat==16.||mat==17.)col*=mix(.73,1.,smoothstep(0.,.24,uv.y));
+  }else if(mat<5.||mat>10.){
+   col*=.92+.16*hash(floor(tile*6.)+seed);
   }
-  if(mat==2.){
-   vec2 g=pos.xz;
-   float l=dot(g,g);
-   vec4 lm=texture(lightMap,g/128.+.5);lm*=1.-smoothstep(17.,21.,dot(g,cam.yx));float shadow=smoothstep(38.,145.,l);
-   col*=vec3(.66,.70,.79)*(.52+.48*shadow);
+  if(mat==2.||mat==23.||mat==20.||mat==26.){
+   vec2 g=floor(pos.xz*12.)/12.;
+   float l=dot(g,g),rad=sqrt(l);
+   vec4 lm=texture(lightMap,g/128.+.5);
+   lm*=1.-smoothstep(17.,21.,dot(g,cam.yx));
+   float shadow=smoothstep(38.,145.,l);
+   col*=vec3(.68,.73,.82)*(.52+.48*shadow);
    float light=exp(-abs(l-95.)*.024);
    float beads=.56+.25*sin(g.x*1.3+g.y)+.13*cos(g.y*1.7);
-   col+=vec3(.66,.343,.061)*light*beads*(.54+.4*sky.w+motion.y*.42);
-   col+=lm.g*vec3(.76,.39,.104);col*=1.-lm.r*.77;col+=.045*noise(g*.79);col*=1.-smoothstep(12.,40.,sqrt(l))*.22;vec2 a=vec2(fract(g.x*.36),fract(g.y*.36));
-   col*=1.-.035*(step(.97,a.x)+step(.97,a.y));
+   col+=vec3(.62,.315,.05)*light*beads*(.54+.4*sky.w+motion.y*.42);
+   col+=lm.g*vec3(.85,.438,.122);
+   col*=1.-lm.r*.72;
+   col+=.038*noise(g*.57);col*=1.-smoothstep(12.,40.,rad)*.17;
+   if(mat==23.)col+=vec3(.05,.026,.023);
+   if(mat==2.)col*=.94+.08*hash(floor(g/1.35));
   }
+
   float haze=1.-exp(-max(depth-1.13,0.)*.63);
   vec3 fog=vec3(.096,.172,.31)+vec3(.12,.013,.07)*sky.y+vec3(.17,.094,.101)*sky.z;
-  if(mat==5.)haze*=.51;else if(mat==1.||mat==8.)col*=mix(1.,.68,smoothstep(15.,35.,length(pos.xz)));
+  if(mat==5.||mat==24.)haze*=.51;else if(mat==1.||mat==8.)col*=mix(1.,.68,smoothstep(15.,35.,length(pos.xz)));
   col=mix(col,fog,haze);
   result=vec4(col,1.);
  }`)
@@ -1223,6 +1262,78 @@ function createVillage(canvas){
   float f=clamp(1.-r,0.,1.);
   result=vec4(col*(.064*f*f/(r+.055)),1.);
  }`)
+  // Sixteen samples on each face. Draw the timber, needles, masonry and snow
+ // from small, repeating patterns so nearest filtering stays crisp up close.
+ function paintBlocks(){
+  const n=16,count=13,pixels=new Uint8Array(n*n*count*4)
+  const h=(x,y,z=0)=>{
+   let s=Math.imul(x,350377)+Math.imul(y,102991)+Math.imul(z,749893)
+   s=Math.imul(s^(s>>>15),0x45d9f3b);s=Math.imul(s^(s>>>16),0x45d9f3b)
+   return ((s^(s>>>16))>>>0)/4294967296
+  }
+  const pix=(id,x,y,r,g=r,b=g)=>{
+   let p=4*(256*id+16*y+x)
+   for(const value of [r,g,b])pixels[p++]=Math.max(0,Math.min(255,Math.round(159*value)))
+   pixels[p]=255
+  }
+  const needles=['q.mm...s.s...mmm','qqqq..ss.s.qq..m','..q.sss..qqq.q..','m..qqq..ss...qqm','mm..q.sss..mm.q.','.mmm.q.s..qqq..s','ss.mmqq..ss.q.ss','..ss.q..sm..ms.m','qqq.s..smm.qqq..','..qqsss.m.q..q.s','m..qqs.qqq.s..ss','.mmm..qq..m..ss.','..ms.qq.smms.s.q','qss..s...ms.qqqq','qq.sss.m..s...qq','.qss..mmm..ss.q.']
+  for(let x=0;x<n;x++)for(let y=0;y<n;y++){
+   const fine=h(x,y,4)-.5,grain=h(x>>1,y>>1,13)-.5
+   const v=({q:1.32,m:.62,s:1.02,'.':.31})[needles[y][x]]+.27*fine+.19*grain
+   pix(0,x,y,v*.88,v,v*.94+.065)
+   let bark=.76+.37*h(x,1)+.27*fine+.24*h(x>>1,y>>2)
+   if([1,5,9,14].includes(x)&&h(x,y>>2)>.18)bark*=.51
+   if([4,8,13].includes(x))bark*=1.26
+   pix(1,x,y,bark,bark*.94,bark*.87)
+   const rad=Math.max(Math.abs(x-7.5),Math.abs(y-7.5))
+   const cap=(rad>6?.47:rad%2<1?.89:1.19)+fine*.12
+   pix(2,x,y,cap,cap*.93,cap*.88)
+   const row=y>>2,seam=(x+row*5+2)%16
+   const timber=(y%4===0?.51:y%4===3?1.24:.96)*((row%2&&seam===0)?.58:1)+.15*fine+.19*(h(x>>2,y)-.5)
+   pix(3,x,y,timber,timber*.95,timber*.87)
+   const sx=(x+row*4)%8,sy=y%4
+   const slate=(sy===0||sx===0?.55:sy===3||sx===1?1.13:.89)+.16*fine+.21*h(x-sx,row)
+   pix(4,x,y,slate,slate,slate*1.05)
+   let distances=[1e4,1e5],stone=0
+   for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+    const a=(x>>2)+i,b=(y>>2)+j
+    const dx=x-a*4-3*h(a&3,b&3,5),dy=y-b*4-3*h(a&3,b&3,6)
+    const d=Math.sqrt(dx*dx+dy*dy)
+    if(d<distances[0]){distances[1]=distances[0];distances[0]=d;stone=.81+.29*h(a&3,b&3,8)+dy*.079}
+    else distances[1]=Math.min(distances[1],d)
+   }
+   const rock=(distances[1]-distances[0]<.61?.46:stone)+fine*.17
+   pix(5,x,y,rock,rock*1.03,rock*1.04)
+   const white=1+.075*fine+.058*grain-(h(x>>1,y>>1,3)<.09?.087:0)
+   pix(6,x,y,white,white,white*1.02)
+   const ice=1+.16*fine+.12*grain
+   if(y>10-3*h(x>>1,7,3))pix(7,x,y,ice*1.04,ice*1.1,ice*1.17)
+   else pix(7,x,y,ice*.44,ice*.323,ice*.295)
+   const roof=(y%8===0?.54:y%8===7?1.43:.93)*(.78+.36*h(x>>2,y>>3))
+   pix(8,x,y,roof+.29*fine,roof+.16*grain,roof)
+   const lamp=Math.min(x,y,15-x,15-y)
+   if(lamp<2||x===7||x===8||y===8)pix(9,x,y,.33,.21,.24)
+   else pix(9,x,y,1.27,1.15+grain*.5,.83+fine*.47)
+   const drift=y<2+2*h(x>>1,0,12)
+   pix(10,x,y,drift?.65:white,drift?.77:white,drift?.94:white)
+   const brick=sy===0||sx===0?.55:.96+.13*grain
+   pix(11,x,y,brick,brick,brick)
+   const crystal=h(x>>1,y>>1,44)<.065?1.33:1
+   pix(12,x,y,crystal*.91+fine*.09,crystal*.96,1.08)
+  }
+  gl.activeTexture(gl.TEXTURE1)
+  const materials=gl.createTexture(),type=gl.TEXTURE_2D_ARRAY
+  gl.bindTexture(type,materials)
+  gl.texImage3D(type,0,gl.RGBA8,n,n,count,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+  gl.texParameteri(type,gl.TEXTURE_MAG_FILTER,gl.NEAREST)
+  gl.texParameteri(type,gl.TEXTURE_MIN_FILTER,gl.NEAREST_MIPMAP_LINEAR)
+  gl.generateMipmap(type)
+  gl.useProgram(boxes.p)
+  gl.uniform1i(gl.getUniformLocation(boxes.p,'surfaces'),1)
+  gl.activeTexture(gl.TEXTURE0)
+ }
+ paintBlocks()
+
  const geom=[]
  for(let axis=0;axis<3;axis++)for(let sign of [-1,1]){
   for(let point of (sign>0?[0,1,3,0,3,2]:[0,3,1,0,2,3])){
@@ -1258,7 +1369,7 @@ function createVillage(canvas){
   lights.push(x,y,z,r,offset,alpha,...rgb(c),0,mat,id,pivot?pivot[0]:x,pivot?pivot[1]:z)
  }
  const TAU=Math.PI*2
- const pineColors=[0x0e604b,0x107254,0x085948,0x1c8767,0x0d7359,0x206247,0x064235]
+ const pineColors=[0x1f8247,0x13724c,0x2c774a,0x359752,0x188552,0x367c42,0x14583a]
  const snowTint=0xe9f5ff
  const decorColors=[0xff3635,0xf6a721,0xd80929,0xff4249,0xfac64a,0x6cdced]
  const pick=list=>list[Math.floor(random()*list.length)]
@@ -1334,28 +1445,42 @@ function createVillage(canvas){
  const sockets=[]
  const levels=[[4.8,10.1,7.2],[9,8.66,6.65],[12.94,7.29,6.49],[16.7,6,5.97],[20,4.63,5.39],[23,3.32,4.72]]
  function makeTree(){
-  block(0,5.5,0,2.87,11,2.87,0x5e3720)
+  block(0,7,0,2.87,6,2.87,0x5e3720,15)
   for(let i=0;i<6;i++){
    const [base,r,height]=levels[i],next=levels[i+1]
-   const steps=Math.ceil(height/.89)
-   for(let j=0;j<steps;j++){
-    const reach=r*(1.-j/steps*.85)
-    const size=.815
-    for(let m=-Math.ceil(reach/size);m<=Math.ceil(reach/size);m++)for(let n=-Math.ceil(reach/size);n<=Math.ceil(reach/size);n++){
-     const x=m*size,z=n*size,l=Math.hypot(x,z)
-     const a=Math.atan2(x,z),spike=.285*sin(a*12+i)+.26*sin(a*7+i*8)+.32*random()
-     const thickness=reach+spike-l
-     if(thickness<0||j!==0&&thickness>2.15)continue
-     const y=base+(j+.36)*height/steps+.16*sin(9*a+i)+random()*.15
-     const val=(.86+.26*random())*(j===0?.77:1)*(1-.36*Math.min(1,Math.max(0,thickness-.75)))
-     block(x,y,z,size*1.025,1+.26*random(),size*1.025,pick(pineColors),3,0,val)
-     if(thickness<.86&&random()<.52&&(!next||l>next[1]-.66||j<2)){
-      const v=.08+random()*.21
-      block(x,y+.53,z,size*1.016,v,size*1.016,snowTint,1,0,.8+.22*random())
+   // One regular block grid, with broad shelves of spruce under thin snow layers.
+   const width=1.12,steps=i===5?4:Math.ceil(height/width),stored=new Map()
+   const key=(x,z)=>x+z*64
+   for(let j=steps-1;j>=0;j--){
+    const reach=r*(1-.87*j/steps)+.21
+    const high=base+j*width+.44
+    const reachInBlocks=Math.ceil(reach/width)
+    const occupied=new Map()
+    for(let m=-reachInBlocks;m<=reachInBlocks;m++)for(let n=-reachInBlocks;n<=reachInBlocks;n++){
+     const x=m*width,z=n*width,rad=Math.hypot(x,z)
+     const a=Math.atan2(x,z)
+     const branch=.37*cos(a*8+i*.65)+.23*cos(a*4-i*1.31)+.2*cos(a*12)+.28*random()
+     const edge=reach+branch-rad
+     if(edge<0||j>0&&edge>2.6)continue
+     const exposed=!stored.has(key(m,n))
+     const b=(.83+random()*.26)*(j===0?.81:1)*(.77+.23*Number(exposed))
+     block(x,high,z,width,width,width,pick(pineColors),3,0,b)
+     occupied.set(key(m,n),true)
+     const show=!next||j===0||rad>next[1]-.22
+     const snow=.5+.31*sin(5*a+i*.3)+.22*cos(9*a-i*1.57)
+     if(exposed&&show&&random()<snow+.14){
+      const h=(random()>.69?.32:.185)
+      block(x,high+.56+h/2,z,width+.018,h,width+.018,snowTint,22,0,.85+.25*random())
      }
-     if(j===0&&thickness<.76&&random()<.66)block(x,y-.63,z,.65,.74,.68,pick(pineColors),3,0,.85)
+     if(j===0&&edge<1.2&&random()<.34){
+      block(x,high-width,z,width,width,width,0x10563e,3,0,.86)
+     }
     }
+    stored.clear()
+    for(const k of occupied.keys())stored.set(k,true)
    }
+
+
    const loops=[8,7,6,5,4,4][i],count=loops*16
    for(let n=0;n<count;n++){
     const a=n/count*TAU+.27*i,k=cos(a*loops+i)
@@ -1389,9 +1514,8 @@ function createVillage(canvas){
     lamp(sin(a)*rr,base+v,cos(a)*rr,.17+random()*.095,pick([0xff5273,0xffb323,0xffda71,0x5af3ff,0xfeedaa]),9,1.05)
    }
   }
-  for(let j=0;j<10;j++){
-   const a=j*TAU/10+.098
-   block(1.42*sin(a),2.24,1.42*cos(a),.57,4.48,.53,0x7c4826,0,a)
+  for(let u=-1;u<=1;u++)for(let w=-1;w<=1;w++){
+   block(u*1.06,2.4,w*1.06,1.06,4.8,1.06,0x956039,15)
   }
   const starPattern=['.....1.....','.....1.....','....121....','....121....','11112221111','.122232221.','..1222221..','...12221...','..1221221..','..11...11..','.1.......1.']
   starPattern.forEach((row,j)=>[...row].forEach((pixel,k)=>{
@@ -1418,48 +1542,82 @@ function createVillage(canvas){
   place(0,y,.41,.55,.55,.68,0xffb332)
  }
  function roofPine(x,y,z,h,near=false){
-  contact(x,z,h*.45);block(x,y+h*.245,z,h*.115,h*.49,h*.115,0x252338)
-  for(let j=0;j<6;j++){
-   const v=(1-j*.155),w=h*(.35+.035*(j%2))*v
-   const u=y+h*(.24+.131*j)
-   block(x,u,z,w,h*.158,w,near?0x145366:0x0d3650,8,0,.77+random()*.32)
-   block(x,u+h*.089,z,w*.985,h*.04,w*.985,0xc4dfff,1,0,.58+random()*.26)
+  contact(x,z,h*.36)
+  const u=h/9
+  block(x,y+3*u,z,.92*u,6*u,.92*u,0x845535,15)
+  const tiers=near?[[2,4.75],[3,3],[4,4],[5,2.2],[6,2.9],[7,1.36],[8,1]]:[[2,4.2],[3.6,3.1],[5.2,2.7],[6.8,1.62],[8,1]]
+  for(let [step,w] of tiers){
+   const len=w*u,color=near?0x17624c:0x143b41
+   const high=y+step*u
+   const ht=u*(near?1.06:1.65)
+   if(near&&w>2){
+    for(let j of [-1,1]){
+     block(x,high,z+j*(len-u)*.5,len-1.9*u,ht,u,color,21)
+     block(x,high+ht*.58,z+j*(len-u)*.5,len-1.9*u,.18*ht,u,0xe2edff,22)
+    }
+    block(x,high,z,len,ht,len-2*u,color,21)
+    block(x,high+ht*.58,z,len,.18*ht,len-2*u,snowTint,22)
+   }else{
+    block(x,high,z,len,ht,len,color,21)
+    block(x,high+ht*.58,z,len,.18*ht,len,0xe1edff,22)
+   }
   }
  }
  function lodge(x,z,a,k){
-  const b=local(x,z,a,(x,y,z,w,h,d,c,m)=>block(x,y,z,w*k,h*k,d*k,c,m,a))
-  const place=(u,y,v,...args)=>b(u*k,y*k,v*k,...args)
-  const glowAt=local(x,z,a,aura);contact(x,z,7*k);pool(x+sin(a)*4,z+cos(a)*4,9*k,8*k,.84,true)
-  place(0,2.9,0,8,5.8,6.5,0x7a3720,0)
-  for(let i=0;i<6;i++){
-   const w=9.9-i*1.62
-   place(0,5.35+i*.748,0,w,1,8.2,0x6a2435,0)
-   place(0,5.91+i*.748,0,w+.08,.34,8.22,0xfff1dc,1)
-   if(i>0)place(0,5.2+i*.748,0,w-.71,1.18,6.75,0x8c4d27,0)
-  }
-  place(2.35,7.65,-1.55,1,3.1,1.04,0x703128,0);place(2.35,9.36,-1.55,1.2,.38,1.24,snowTint,1)
-  place(0,2.05,3.32,1.75,4.1,.24,0x361f22,0)
-  place(0,.55,4.05,2.8,.55,1.68,0x8c6353,0)
-  place(0,.22,4.77,3.55,.36,.78,snowTint,1)
-  for(let i=0;i<17;i++){
-   const u=(i-8)*.53
-   place(u,5.02,4.23,.17,.18,.17,0xffc24b,5)
-  }
-  for(let [u,y,v] of [[-2.37,2.88,3.41],[2.37,2.88,3.41],[0,6.95,3.51]]){
-   place(u,y,v,1.55,1.92,.13,0xffaf39,5)
-   place(u,y,v+.1,.128,1.98,.15,0x803a24,0)
-   place(u,y,v+.11,1.62,.123,.15,0x602112,0)
-   place(u,y-.99,v+.08,1.91,.2,.4,snowTint,1)
-   glowAt(u*k,y*k,(v+.38)*k,3.43*k,0xff751b,.86,.33)
-  }
-  for(let j of [-1,1]){
-   for(let v of [-1.5,1.5]){
-    place(j*4.01,3,v,.14,1.68,1.39,0xffb141,5)
-    glowAt(j*4.09*k,3*k,v*k,2.9*k,0xff651f,.57,.33)
+  const oriented=local(x,z,a,(x,y,z,w,h,d,c,m)=>block(x,y,z,w*k,h*k,d*k,c,m,a))
+  const b=(u,y,v,...args)=>oriented(u*k,y*k,v*k,...args)
+  const glow=local(x,z,a,aura),timber=0x693b21,oak=0xc68545,stone=0x908f9c
+  const roof=random()<.63?0x882f27:0x543122
+  contact(x,z,7.7*k);pool(x+sin(a)*4*k,z+cos(a)*4*k,8.4*k,8.3*k,.9,true)
+  b(0,.51,0,9,1.12,7,stone,18)
+  b(0,3.03,0,8.85,4,6.9,oak,16)
+  for(const sign of [-1,1]){
+   for(const ix of [-4,4])b(ix,2.99,sign*3,1.05,4.02,1.04,timber,15)
+   b(0,5.08,sign*3.1,9.5,.65,1.05,timber,15)
+   b(0,3.14,sign*3.52,1.61,4.16,.4,timber,15)
+   for(const col of [-2.47,2.47]){
+    b(col,2.84,sign*3.51,2.1,1.97,.18,0xffc659,24)
+    b(col,1.77,sign*3.82,2.3,.35,.79,timber,16)
+    b(col,1.99,sign*3.93,2.36,.16,.65,snowTint,22)
+    b(col,4.09,sign*3.69,2.57,.31,.64,timber,15)
+    glow(col*k,2.85*k,sign*3.87*k,4.42*k,0xff8316,.98,.42)
    }
-   place(j*3.95,2.6,3.28,.44,5.2,.44,0x44263b,0)
+   for(const v of [-1.32,1.32]){
+    b(sign*4.45,2.91,v,.22,2.08,2.05,0xffb94b,24)
+    glow(sign*4.83*k,2.93*k,v*k,3.9*k,0xff8215,.85,.36)
+   }
+   b(sign*4.52,2.9,0,.23,4.04,.65,timber,15)
+   b(sign*4.57,1.8,0,.48,.38,4.8,timber,16)
+   b(sign*4.59,2.06,0,.51,.16,4.8,snowTint,22)
+   for(let u=-4;u<=4;u++)b(u,4.72,sign*3.94,.21,.22,.23,u%2?0xffc851:0xf95332,5)
   }
+  b(0,2.26,3.83,1.47,3.38,.24,0x945626,16)
+  b(0,3.07,4,.85,.81,.1,0xffc96c,24);b(.46,2,4,.18,.16,.16,0xffc967,7)
+  for(let i=0;i<3;i++){
+   b(0,.69-i*.27,4+i*.61,2.4+i*.55,.54,.67,stone,18)
+   b(0,1-i*.27,4+i*.61,2.4+i*.55,.09,.69,snowTint,22)
+  }
+  for(let i=0;i<5;i++){
+   const y=5.33+i
+   b(0,y,0,9-i*2,1.02,7.04,oak,16)
+   for(const sign of [-1,1]){
+    const u=sign*(5-i)
+    b(u,y,0,1.02,1.18,9.14,roof,19)
+    b(u,y+.7,0,1.04,.24,9.17,snowTint,22)
+    b(u,y,4.68,1,1.08,.29,timber,15)
+    b(u,y+.65,4.68,1.06,.23,.31,snowTint,22)
+   }
+  }
+  b(0,10.31,0,1.09,1.22,9.52,roof,19)
+  b(0,11,0,1.13,.23,9.72,snowTint,22)
+  b(0,6.87,3.61,2.1,2.19,.19,0xffd477,24)
+  b(0,5.92,3.81,2.69,.24,.55,timber,15)
+  glow(0,6.83*k,4*k,4*k,0xff8819,.95,.36)
+  b(-2.9,9.08,-1.49,1.17,4.67,1.22,0x995544,17)
+  b(-2.9,11.57,-1.49,1.56,.54,1.58,0x99624d,17)
+  b(-2.9,11.94,-1.49,1.6,.22,1.63,snowTint,22)
  }
+
  function village(){
   // Distant stepped mountain ridges, layered pine forests and cottages.
   for(let ring=0;ring<2;ring++){
@@ -1471,40 +1629,74 @@ function createVillage(canvas){
     block(sin(a)*r,h-1.6,cos(a)*r,10,1.2,12,0x90bbde,1,a)
    }
   }
-  const homes=[]
-  for(let i=0;i<13;i++){
-   const a=i*TAU/13+3.435,r=32+random()*18
-   const x=r*sin(a),z=r*cos(a)
-   // Keep the windows, lights and cabin on the same side of the camera cutoff.
-   pivot=[x,z]
-   lodge(x,z,a+pi+.37*(random()-.5),.78+.33*random())
-   pivot=null
-   homes.push([x,z])
+  seed=26754
+  const homes=[[-38,5,.79,1.21],[-22,-21,.53,1.21],[-6,-39,-.3,1.01],[17,-22,-.62,1.17],[35,-6,-1.22,1.26],[-45,-27,1,.91],[39,-41,-.81,1.11],[1,39,3.16,1.19],[25,29,-2.4,1.31],[-27,29,2.72,1.19],[-61,-5,1.39,1.21],[-29,-56,.13,1.23]]
+  for(const [x,z,a,k] of homes){pivot=[x,z];lodge(x,z,a,k);pivot=null}
+  for(let j=0;j<267;j++){
+   const a=random()*TAU,r=26+random()*84,x=Math.round(r*sin(a)),z=Math.round(r*cos(a))
+   if(homes.some(([u,v])=>(x-u)**2+(z-v)**2<87))continue
+   roofPine(x,-.17,z,5+random()*(r<54?6.3:10),r<49)
   }
-  for(let j=0;j<295;j++){
-   const a=random()*TAU,r=29+random()*75,x=r*sin(a),z=r*cos(a)
-   if(homes.some(([u,v])=>(x-u)**2+(z-v)**2<88))continue
-   roofPine(x,-.5,z,4+random()*(r<49?5:10),r<45)
+  block(0,-1.6,0,328,3,328,0xd3e2ff,2)
+  // A ribbon of stone blocks and snow terraces. The gaps in the fence follow the path.
+  const size=1.48
+  for(let i=-27;i<=27;i++)for(let j=-26;j<17;j++){
+   const x=i*size,z=j*size,r=Math.hypot(x,z)
+   if(r<11.4||homes.some(([u,v])=>(x-u)**2+(z-v)**2<39))continue
+   const road=Math.min(Math.abs(x+Math.round(sin(z*.17)*2)*size),Math.abs(z-4.44-Math.round(1.5*sin(x*.26))*size),Math.abs(r-13.3))
+   if(road<1.87){
+    const c=pick([0x9a8173,0xa99c86,0xada399,0xb49f87])
+    const ice=random()>.91
+    block(x,-.31,z,size,.53+random()*.064,size,ice?snowTint:c,ice?2:23)
+    continue
+   }
+   const ridge=sin(i*.49)+cos(j*.51)+sin(.31*i-.37*j)
+   if(r>16&&ridge>.55){
+    const layers=(r<21?0:Math.floor((ridge-.51)*.99))
+    const height=.15+layers*.89
+    block(x,height/2-.12,z,size,height,size,0xc1daff,20)
+    if(layers>0)pool(x,z,size*2.7,size*2.7,.2)
+   }else if(road<3.1||random()<.03){
+    block(x,-.05,z,size,.24+random()*.13,size,snowTint,2)
+    if(random()<.14){
+     for(let s=-1;s<=1;s++)block(x+.31*s,.34,z,.13,.43+random()*.71,.16,0xbca461,0)
+    }
+   }
   }
-  block(0,-1.6,0,328,3,328,0xadcaf6,2)
-  for(let j=0;j<365;j++){
-   const x=random()*102-51,z=random()*102-51,r=Math.hypot(x,z)
-   if(r<16||homes.some(([u,v])=>(x-u)**2+(z-v)**2<38))continue
-   const w=2+random()*4
-   block(x,-.6,z,w,1.15+random()**3*1.17,2+random()*4,0xb2d2ff,2,0,.88+.09*random())
+  for(const side of [-1,1]){
+   for(let j=-8;j<=6;j++){
+    const x=side*16.5,z=j*2.32
+    if(j===1||j===2)continue
+    block(x,.88,z,.52,1.86,.52,0x8c5630,15)
+    block(x,1.86,z,.62,.18,.62,snowTint,22)
+    if(j!==0&&j!==6){
+     for(let ht of [.59,1.31])block(x,ht,z+1.16,.28,.34,2.33,0x966034,16)
+     block(x,1.53,z+1.16,.32,.14,2.3,snowTint,22)
+    }
+    contact(x,z,.64)
+   }
   }
-  for(let j=0;j<270;j++){
-   const a=random()*TAU,r=6+random()*19,s=.095+random()*.19
-   block(r*sin(a),-.064,r*cos(a),s,.116,s,0xecfaff,1)
+  for(const [x,z] of [[-14,1],[14,-4],[-9,-13],[11.55,9.7],[-22,-13],[19,-14],[-32,6],[-15,11]]){
+   pool(x,z,5,5,.79,true);contact(x,z,1.65)
+   block(x,.57,z,1.22,1.34,1.19,0xa9a9b1,18)
+   block(x,1.23,z,1.45,.21,1.46,snowTint,22)
+   block(x,3.61,z,.46,4.86,.46,0x98603b,15)
+   const sign=x<0?1:-1
+   block(x+sign*.75,5.79,z,2.48,.47,.57,0x805230,16)
+   block(x+sign*.75,6.11,z,2.52,.22,.6,snowTint,22)
+   const u=x+sign*1.55
+   block(u,5.29,z,.17,.7,.17,0x291c2a)
+   block(u,4.32,z,1.03,1.15,1.03,0xffb543,5)
+   for(let sign of [-1,1]){
+    for(let h of [-1,1])block(u+sign*.48,4.38,z+h*.48,.121,1.25,.13,0x3e2931)
+    block(u,4.35+sign*.64,z,1.29,.25,1.29,0x301e26)
+   }
+   block(u,5.18,z,.72,.29,.72,0x462733)
+   aura(u,4.34,z,5.23,0xff801b,.91,1)
+   pool(u,z,4.8,4.8,.67,true)
   }
-  for(const [x,z] of [[-13,2],[13,-4],[-8,-13],[10,11],[-21,-17],[20,-20]]){
-   pool(x,z,4,4,.94,true);contact(x,z,1.3);block(x,2.01,z,.34,4.15,.34,0x5a3030)
-   block(x,.5,z,.72,1.04,.72,0x393147)
-   block(x,4.39,z,.74,1.04,.74,0xffb63c,5)
-   block(x,3.84,z,.98,.19,.98,0x492838);block(x,5.02,z,1.12,.27,1.12,0x36192d)
-   block(x,5.22,z,1.08,.19,1.08,snowTint,1)
-   aura(x,4.46,z,4,0xff861e,.86,.76)
-  }
+
+
  }
  makeTree()
  parcel(-7.66,6.42,2.86,2.32,-.35,0xb90726,0xffb534)
