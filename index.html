@@ -906,7 +906,7 @@ function resize(){
  for(const [k,v] of Object.entries({wreathX:x,wreathY:y,radius:r}))root.style.setProperty('--'+k,v+'px')
  draw(clock())
 }
-const glowColors=['#ffb54c','#ffda8d','#fff8dd','#bcd8ff','#ff6a70','#ff8a43','#ffb3ae']
+const glowColors=['#ffb54c','#ffda8d','#fff8dd','#bcd8ff','#ff6a70','#ff8a43','#ffb3ae','#54f9cd']
 const halos=glowColors.map(color=>{
  const pixel=document.createElement('canvas');pixel.width=pixel.height=80
  const b=pixel.getContext('2d'),g=b.createRadialGradient(40,40,0,40,40,40)
@@ -987,14 +987,14 @@ for(let i=0;i<(handheld?170:325);i++){let h=r()**.72;point(h,r()*tau,.034+h*.327
 function tree(time,p){
  rot+=(rotGoal-rot)*(reduce.matches?1:1-Math.exp(-clip(time-previous,0,.06)*18))
  previous=time
-let x=X,y=Y+(heartY-Y)*p,R=radius*(1+.025*S(time*3)),spread=S(p*pi)
+let x=X,y=Y+(heartY-Y)*p,R=radius*(1+.025*S(time*3)+.044*bands[0]+.026*bands[3]),spread=S(p*pi)
 c.globalAlpha=1-p;halo(c,X,Y+L*.57,L*.32,L*.49,'#00876548')
 if(renderer)renderer(time,p,x,y,R,L,rot)
 else for(let o of points){
-let a=o.a+rot+time*.16,depth=S(a),u=o.u*L,xx=C(a)*u,yy=o.h*L+depth*u*.178,rad=L*o.z*(1+.18*depth)*(handheld?(o.z>.03?1.25:1.8):1.04)*(.88+.44*treeLight(clip(1-o.h)))
+let a=o.a+rot+time*.16,depth=S(a),u=o.u*L,xx=C(a)*u,yy=o.h*L+depth*u*.178,rad=L*o.z*(1+.18*depth)*(handheld?(o.z>.03?1.25:1.8):1.04)*(.88+.44*treeLight(clip(1-o.h))+.18*bands[2])
 let fx=x+xx*(1-p)+p*R*o.hx+spread*L*.76*C(o.n+3*p),fy=y+yy*(1-p)+p*R*o.hy+spread*L*.66*S(o.n+3*p)
 c.globalAlpha=(.55+.4*S(o.n+time*2.4)**2)*(.64+.35*depth)*(1-.6*spread)
-glow(fx,fy,rad*(1-p)+p*(o.z*R*1.5+(handheld?4.05:3)),p>.52?(o.k===4?6:o.k===5?3:1):o.k)
+glow(fx,fy,rad*(1-p)+p*(o.z*R*1.5+(handheld?4.05:3))*(1+.22*bands[2]),p>.52?(o.k===4?6:o.k===5?3:1):o.k)
 if(o.z>.066&&depth>.2&&S(time*2+o.n)>.62)spark(fx,fy,rad*.24)
 }
 c.globalAlpha=1-p;halo(c,X,Y,L*.22,L*.22,'#ff9a324f');glow(X,Y,L*.31,0);spark(X,Y,L*.086)
@@ -1041,7 +1041,9 @@ glow(X,Y,L*.19,1);halo(c,X,Y,L*.32,2,'#ffca6caa');c.globalAlpha=1
  function hit(x,y){
   return Math.abs(x-X)<(target?radius:L*(.125+.3*clip((y-Y)/L)))&&y>Y-L*.14&&y<Y+L*1.09
  }
- return {prepare,resize,render,hit,turn,button,drag:dx=>{rotGoal+=dx*.012}}
+ return {prepare,resize,render,hit,turn,button,
+  drawOrbit(){if(phase<.8)drawOrbit(X,Y,L/26,1-step(0,.8,phase))},
+  drag:dx=>{rotGoal+=dx*.012}}
 }
 
 // Tilt the snow in the starlight scene using the same independent flutter
@@ -1074,7 +1076,7 @@ function snow(t){
 
 // Spark trails use initial velocity, linear drag and gravity.
 let bursts=[],trails=[],twinkles=[],showtime=-1,lastBloom=0,fireIndex=0
-function burst(x,y,scale=1,starShape=false){
+function burst(x,y,scale=1,starShape=false,automatic=false){
  const t=clock(),unit=Math.min(W,H)
  const color=[1,4,1,6,5,3][fireIndex++%6]
  const size=(vertical?.25:.158)*unit*scale
@@ -1085,7 +1087,7 @@ function burst(x,y,scale=1,starShape=false){
   const u=sin(a)*reach, v=-cos(a)*reach
   sparks.push({u:g*u*size,v:g*v*size,col:j%6===0?2:j%4===0?0:color,d:1.1+rnd()*.93,s:rnd()})
  }
- bursts.push({x,y,t,sparks,size})
+ bursts.push({x,y,t,sparks,size,automatic})
  if(bursts.length>7)bursts.shift()
  animate()
 }
@@ -1093,15 +1095,16 @@ function fireworks(t){
  ctx.globalCompositeOperation='lighter';ctx.lineCap='round'
  bursts=bursts.filter(b=>t-b.t<2.05)
  for(const b of bursts){
-  const e=t-b.t
-  if(e<.37){ctx.globalAlpha=.44*(1-e/.37);glow(b.x,b.y,b.size*.8,0)}
+  const e=Math.max(0,t-b.t)
+  const intensity=b.automatic?show.active*(1-freeBlend)*step(0,.095,e):1
+  if(e<.37){ctx.globalAlpha=intensity*.44*(1-e/.37);glow(b.x,b.y,b.size*.8,0)}
   for(const p of b.sparks){
    if(e>p.d)continue
    const s=reduce.matches?.7:1-Math.exp(-e*2.75)
    const a=reduce.matches?s:1-Math.exp(-Math.max(0,e-.055)*2.75)
    const fall=reduce.matches?0:b.size*.185*e*e
    const x=b.x+s*p.u,y=b.y+s*p.v+fall
-   ctx.globalAlpha=(1-(e/p.d)**1.6)*(.74+.25*sin(t*18+p.s*27))
+   ctx.globalAlpha=intensity*(1-(e/p.d)**1.6)*(.74+.25*sin(t*18+p.s*27))
    ctx.strokeStyle=glowColors[p.col];ctx.lineWidth=.62+p.s*.8
    ctx.beginPath();ctx.moveTo(b.x+p.u*a,b.y+p.v*a+fall*.91);ctx.lineTo(x,y);ctx.stroke()
    glow(x,y,3+p.s*5,p.col)
@@ -1130,7 +1133,7 @@ function ribbon(t){
  const {x,y,r}=wreath
  const time=reduce.matches?4:t-showtime
  const progress=ease(time/1.85)
- const throb=reduce.matches?1:1+.012*sin(time*2.7)
+ const throb=reduce.matches?1:1+.012*sin(time*2.7)+.036*treeLights[0]+.018*bands[3]
  ctx.globalCompositeOperation='lighter'
  for(const [f,off,z,s] of dust){
   const v=f*2-1
@@ -1163,7 +1166,7 @@ function draw(t){
  ctx.globalCompositeOperation="lighter"
  if(mode()==='finale')ribbon(t)
  fireworks(t)
- if(!voxel)snow(reduce.matches?0:weatherTime)
+ if(!voxel)snow(reduce.matches?0:snowTime)
  ctx.restore()
 }
 function loop(ms){
@@ -1192,9 +1195,17 @@ function createVillage(canvas){
  precision highp float;
  uniform vec4 cam; // cos azimuth, sin azimuth, cos elevation, sin elevation
  uniform vec4 view; // offset in clip space, scale
- uniform vec4 sound; // one light envelope, delayed with height
+ uniform vec4 sound; // light envelope delayed with height
+ uniform vec4 music; // bass, voice, treble, beat
+ uniform vec4 theme; // cool, festive, illuminated height, active
+ vec3 garlandTint(){
+  return vec3(1.-.35*theme.x,1.-.19*theme.y,1.+.73*theme.x+.2*theme.y);
+ }
+ float litHeight(float y){
+  return 1.-.54*theme.w*(1.-smoothstep(y-2.,y+1.,theme.z*31.));
+ }
  uniform vec4 sky; // curtain, twilight, warmth, lamp animation
- uniform vec4 motion; // ambient seconds, pixel scale, title protection, portrait
+ uniform vec4 motion; // ambient seconds, snowfall seconds, title protection, portrait
  float treeLight(float h){
   h=clamp(h,0.,1.);
   vec3 a=mix(sound.xyz,sound.yzw,h);
@@ -1232,7 +1243,7 @@ function createVillage(canvas){
   for(const s of [shader(gl.VERTEX_SHADER,vs),shader(gl.FRAGMENT_SHADER,fs)]){gl.attachShader(p,s);gl.deleteShader(s)}
   gl.linkProgram(p)
   if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p))
-  const keys=['cam','view','sound','sky','motion']
+  const keys=['cam','view','sound','sky','motion','music','theme']
   return {p,loc:keys.map(k=>gl.getUniformLocation(p,k))}
  }
  const horizon=program(`
@@ -1254,12 +1265,13 @@ function createVillage(canvas){
   color+=skyGlow*mix(vec3(.09,.092,.17),vec3(.31,.096,.13),sky.z);
   color+=sky.y*vec3(.145,.016,.095)*band;
   float f=sin(2.2*x+.11*time)*.12+.057*sin(5.8*x-.126*time)+.031*sin(11.*x+time*.21);
-  float edge=h-(.70-.205*motion.w+f+.04*sin(time*.1));
+  float edge=h-(.70-.205*motion.w+f+.04*sin(time*.1)+.034*sound.y*sin(x*3.+time*.31));
   float streak=noise(vec2(x*38.+time*.45,h*1.45))*.48+.32*noise(vec2(x*169.-time*.36,h*1.9))+.19;
   float drape=smoothstep(-.05,.035,edge)*exp(-abs(edge)*6.8)*streak;
   float second=abs(edge+.068+.065*sin(x*5.6-time*.12));
-  vec3 ice=mix(vec3(.06,.68,.58),vec3(.39,.138,.78),clamp(.45+.38*cos(x*4.8-time*.092),0.,1.));
-  color+=sky.x*(drape*ice*1.19+exp(-second*29.)*vec3(.155,.23,.39)*streak);
+  vec3 ice=mix(vec3(.06,.68,.58),vec3(.39,.138,.78),clamp(.45+.38*cos(x*4.8-time*.092)+.21*music.y-.14*music.x,0.,1.));
+  color+=sky.x*(drape*ice*(1.19+.44*music.z+.28*sound.x)+exp(-second*29.)*vec3(.155,.23,.39)*streak);
+  color+=sky.x*music.z*exp(-abs(edge-.12)*18.)*streak*vec3(.04,.12,.23);
   float veil=exp(-abs(edge-.042-.021*sin(x*16.+time*.13))*12.)*streak;
   color+=vec3(.03,.42,.35)*veil*(.4+.28*sky.x);
   color+=vec3(.14,.05,.25)*exp(-abs(edge+.02)*8.)*streak;
@@ -1276,7 +1288,7 @@ function createVillage(canvas){
    float size=.00055+.0021*hash(id+97.);
    float ray=size/(size+sp*2.);
    float shine=.64+.34*sin(motion.x*1.4+z*3425.);
-   if(z>.835)color+=shine*ray*vec3(.8,.91,1.);
+   if(z>.835)color+=shine*ray*vec3(.8,.91,1.)*(1.+music.z+.73*music.w);
   }
   // Diffuse moonlight and a pixel-stepped lunar phase during the blue interlude.
   float diskSize=mix(.041,.024,motion.w)+.004*sky.y;
@@ -1365,14 +1377,14 @@ function createVillage(canvas){
   if(mat==15.||mat==16.||mat==17.||mat==18.||mat==19.)light+=vec3(.212,.11,.045);
   if(mat==22.)light=vec3(.47,.59,.78)+vec3(.29)*max(0.,n.y)+sun*.16;
   color=albedo*light;
-  if(mat==24.)color=albedo*(.955+.065*sin(motion.x*1.6+seed));
-  if(mat==5.)color=albedo*(.91+.08*sin(seed+motion.x*2.));
+  if(mat==24.)color=albedo*(.955+.065*sin(motion.x*1.6+seed)+.19*music.y);
+  if(mat==5.)color=albedo*(.91+.08*sin(seed+motion.x*2.)+.25*music.y);
   float lightLevel=treeLight((center.y-3.)/26.);
   if(mat==3.)color+=vec3(.066,.043,.012)*lightLevel*lightLevel;
-  if(mat==6.||mat==9.)color=albedo*(.78+.47*lightLevel+.28*sky.w);
-  if(mat==7.||mat==10.)color=albedo*vec3(1.19,1.08,1.)*(.9+top*.18+sun*.15);
+  if(mat==6.||mat==9.)color=albedo*garlandTint()*litHeight(center.y)*(.78+.42*lightLevel+.28*sky.w+.17*music.x+.16*music.w);
+  if(mat==7.||mat==10.)color=albedo*vec3(1.19,1.08,1.)*(.9+top*.18+sun*.15+.2*music.y);
   if(mat==8.)color=albedo*(.66+.47*top+.22*sun);
-   if(mat==27.)color=albedo*vec3(1.19,1.08,1.)*(1.02+top*.12+sound.w*.18);
+  if(mat==27.)color=albedo*vec3(1.19,1.08,1.)*(1.02+top*.12+sound.w*.18);
  }`,`
  uniform highp sampler2DShadow moonDepth;
  uniform highp sampler2DArray surfaces;flat in vec3 extent;uniform sampler2D lightMap;in vec3 color;in vec3 pos;in vec3 lpos;flat in vec3 face;
@@ -1427,8 +1439,8 @@ function createVillage(canvas){
    col*=vec3(.68,.73,.82)*(.52+.48*shadow);
    float light=exp(-abs(l-95.)*.024);
    float beads=.56+.25*sin(g.x*1.3+g.y)+.13*cos(g.y*1.7);
-   col+=vec3(.62,.315,.05)*light*beads*(.72+.16*sky.w);
-   col+=lm.g*vec3(.68,.357,.115);
+   col+=vec3(.62,.315,.05)*light*beads*(.72+.16*sky.w+.58*sound.x+.32*music.x);
+   col+=lm.g*vec3(.68,.357,.115)*(1.+.24*music.y);
    col*=1.-lm.r*.72;
    col+=.038*noise(g*.57);col*=1.-smoothstep(12.,40.,rad)*.17;
    if(mat==23.)col+=vec3(.05,.026,.023);
@@ -1466,13 +1478,16 @@ function createVillage(canvas){
   vec4 pp=proj(point);
   bool bulb=params.y==6.||params.y==9.||params.y==27.;
   float lightLevel=treeLight((point.y-3.)/26.);
-  float energy=bulb?lightLevel+.48*sky.w:0.;
+  float energy=bulb?lightLevel+.48*sky.w+.23*music.z+.23*music.w:0.;
+  // Compress the bloom at the loudest notes to keep each bulb distinct.
+  energy/=1.+.31*energy;
   pp.xy+=v*size.x*view.zw*(bulb?.96+.35*energy:1.);
   pp.z-=size.y/72.;
   gl_Position=pp;if(dot(pivot,cam.yx)>20.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float f=params.z*.55+motion.x*1.7+point.y*.17;
-  float strength=bulb?.48+.78*energy:.74+.14*sin(f);
+  float strength=bulb?.48+.78*energy:.74+.14*sin(f)+.24*music.y;
   col=albedo*strength*size.z;
+  if(bulb&&params.y!=27.)col*=garlandTint()*litHeight(point.y);
   tc=v;
  }`,`
  in vec2 tc;in vec3 col;out vec4 result;
@@ -1495,7 +1510,7 @@ function createVillage(canvas){
   }
   void main(){
    uint seed=uint(gl_InstanceID)*16u;
-   float time=motion.x,kind=randomAt(seed+4u),phase=randomAt(seed+5u)*6.283185;
+   float time=motion.y,kind=randomAt(seed+4u),phase=randomAt(seed+5u)*6.283185;
    float axis=randomAt(seed+6u)*6.283185;
    float sway=phase+time*(.64+.87*randomAt(seed+7u));
    float spin=(.66+1.10*randomAt(seed+8u))*(randomAt(seed+9u)<.5?-1.:1.);
@@ -2137,10 +2152,15 @@ function createVillage(canvas){
  }
  function render({yaw,tilt,centerX,centerY,unit,t,relit}){
   ca=cos(yaw);sa=sin(yaw);cb=cos(tilt);sb=sin(tilt);ox=centerX;oy=centerY;scale=unit
-  const shaderData=[[ca,sa,cb,sb],[2*ox/W-1,1-2*oy/H,unit*2/W,unit*2/H],treeLights,[.48+.14*sin(t*.084),.38-.38*cos(t*.047),.14+.07*sin(t*.062),relit],[t,unit*canvas.width/W,1-freeBlend,vertical?1:0]]
+  const curtain=.48+.14*sin(t*.084)+.31*show.stars+.62*show.curtain+.25*show.rockets+.19*bands[1]+.14*bands[2]
+  const moon=blend(.38-.38*cos(t*.047),show.moon,show.active)
+  const warm=blend(.14+.07*sin(t*.062),show.warm,show.active)
+  const shaderData=[[ca,sa,cb,sb],[2*ox/W-1,1-2*oy/H,unit*2/W,unit*2/H],treeLights,
+    [curtain,moon,warm,relit],[t,reduce.matches?0:snowTime,1-freeBlend,vertical?1:0],bands,
+    [show.curtain+.3*show.moon,show.rockets,show.lit+.24*treeLights[0]+relit,show.active]]
   function use(pass){
    gl.useProgram(pass.p)
-   for(let i=0;i<5;i++)if(pass.loc[i])gl.uniform4fv(pass.loc[i],shaderData[i])
+   for(let i=0;i<shaderData.length;i++)if(pass.loc[i])gl.uniform4fv(pass.loc[i],shaderData[i])
   }
   if(shadowDirty)bakeShadows()
   gl.viewport(0,0,canvas.width,canvas.height)
@@ -2175,8 +2195,8 @@ function createVillage(canvas){
     vec2 delta=mix(branch,R*seed.zw,p)+spread*L*vec2(.76*cos(phase),.66*sin(phase));
     gl_Position=vec4((cam.xy+delta)*view.xy+vec2(-1.,1.),0.,1.);
     float weight=sky.x>.5?(point.w>.03?1.25:1.8):1.04;
-    float size=L*point.w*(1.+.18*d)*weight*(.88+.44*treeLight(1.-point.x));
-    gl_PointSize=max(1.,view.z*mix(size,point.w*R*1.5+sky.y,p));
+    float size=L*point.w*(1.+.18*d)*weight*(.88+.44*treeLight(1.-point.x)+.18*music.z);
+    gl_PointSize=max(1.,view.z*mix(size,(point.w*R*1.5+sky.y)*(1.+.22*music.z),p));
     float flicker=sin(seed.y+t*2.4);
     alpha=(.49+.38*flicker*flicker)*(.64+.35*d)*(1.-.6*spread);
     layers=vec2(seed.x,seed.x==4.?6.:seed.x==5.?3.:1.);
@@ -2220,6 +2240,7 @@ function createVillage(canvas){
    gl.useProgram(pass.p);gl.bindVertexArray(vao)
    gl.uniform4f(pass.loc[0],x,y,rotation,0)
    gl.uniform4fv(pass.loc[2],treeLights)
+   gl.uniform4fv(pass.loc[5],bands)
    gl.uniform4f(pass.loc[1],2/W,-2/H,canvas.width/W,0)
    gl.uniform4f(pass.loc[3],handheld?1:0,handheld?4.05:3,0,0)
    gl.uniform4f(pass.loc[4],time,p,L,R)
@@ -2258,49 +2279,100 @@ function artIcon(key){
  return '<svg viewBox="0 0 '+width+' '+art.length+'" aria-hidden="true" shape-rendering="crispEdges">'+Object.entries(colors).map(([key,path])=>'<path fill="#'+palette[key].toString(16).padStart(6,'0')+'" d="'+path+'"/>').join('')+'</svg>'
 }
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=artIcon(el.dataset.icon))
-const phases=[[0,'初雪亮灯'],[39.3,'星河来信'],[72.9,'冬夜轻语'],[85.95,'灯火渐暖'],[110.95,'雪落松间'],[145.35,'林间回响'],[163.45,'满树星光'],[198.4,'晚安小镇']]
-const SCORE_RATE=40,SCORE_STRIDE=5
+const phases=[[0,'初雪亮灯'],[39.3,'星河来信'],[72.9,'冬夜弯月'],[85.95,'极光漫舞'],[110.95,'流星雨'],[145.35,'许愿灯'],[163.45,'烟花盛典'],[198.4,'晚安小镇']]
+const SCORE_RATE=40,SCORE_STRIDE=5,IMMERSIVE=1.19
 let visualScore=null
-const treeLights=new Float32Array(4)
-// Smooth the recorded dynamics in both directions so sharp attacks become
-// rounded peaks without delaying the whole song. Keep quiet passages visible
-// in the lights by measuring their contrast against a slower local average.
+const treeLights=new Float32Array(4),bands=new Float32Array(4)
+const meters=Array.from(document.querySelectorAll('.wave i'))
+// Smooth in both directions to round off sharp peaks without pushing the
+// animation behind the recording. Local contrast brings out the quiet piano.
 function buildVisualScore(raw){
- const levels=new Float32Array(Math.floor(raw.length/SCORE_STRIDE))
- for(let i=0;i<levels.length;i++){
+ const frames=Math.floor(raw.length/SCORE_STRIDE)
+ const levels=new Float32Array(frames),hits=new Float32Array(frames)
+ const curves=Array.from({length:4},()=>new Float32Array(frames))
+ const [low,voice,air,beat]=curves
+ for(let i=0;i<frames;i++){
   const k=i*SCORE_STRIDE
-  levels[i]=(.32*raw.charCodeAt(k)+.43*raw.charCodeAt(k+1)+.17*raw.charCodeAt(k+2)+.08*raw.charCodeAt(k+3))/255
+  const bass=raw.charCodeAt(k)/255,mid=raw.charCodeAt(k+1)/255
+  const upper=raw.charCodeAt(k+2)/255,high=raw.charCodeAt(k+3)/255
+  levels[i]=.32*bass+.43*mid+.17*upper+.08*high
+  low[i]=bass;voice[i]=.78*mid+.22*upper;air[i]=.58*high+.42*upper
+  hits[i]=.65*raw.charCodeAt(k+4)/255+.35*bass
  }
  function smooth(values,seconds){
   const a=1-Math.exp(-1/(SCORE_RATE*seconds))
-  for(let i=1;i<values.length;i++)values[i]=blend(values[i-1],values[i],a)
-  for(let i=values.length-2;i>=0;i--)values[i]=blend(values[i+1],values[i],a)
+  for(let i=1;i<frames;i++)values[i]=blend(values[i-1],values[i],a)
+  for(let i=frames-2;i>=0;i--)values[i]=blend(values[i+1],values[i],a)
  }
- const phrase=levels.slice()
- smooth(phrase,1.65);smooth(levels,.115)
- for(let i=0;i<levels.length;i++){
+ const phrase=levels.slice(),floor=hits.slice()
+ smooth(phrase,1.65);smooth(levels,.115);smooth(floor,.78)
+ smooth(low,.065);smooth(voice,.088);smooth(air,.044)
+ let lastHit=-20
+ for(let i=0;i<frames;i++){
   const energy=levels[i],relative=(energy-phrase[i])/(phrase[i]+.17)
-  levels[i]=step(.008,.105,energy)*clip(.17+.83*energy+1.27*relative)
+  const audible=step(.008,.085,energy)
+  levels[i]=audible*clip(IMMERSIVE*(.17+.70*energy+1.35*relative))
+  low[i]=clip(IMMERSIVE*(.68*step(.014,1,low[i])+.21*low[i]+.26*relative*step(.06,.32,low[i])))
+  voice[i]=audible*clip(IMMERSIVE*(.54*Math.sqrt(voice[i])+.34*voice[i]+.57*relative))
+  air[i]=audible*clip(IMMERSIVE*(.6*Math.sqrt(air[i])+.56*air[i]))
+  // Keep attacks separate from the sustained notes. A peak has a discrete
+  // time for fireworks and a soft, longer envelope for light and motion.
+  const peak=hits[i]
+  const accent=step(.045,.34,peak-floor[i])*step(.08,.49,peak)*audible
+  hits[i]=i-lastHit>=11&&peak>=hits[i+1]&&accent>.23?accent:0
+  if(hits[i])lastHit=i
+  beat[i]=Math.max(hits[i],(beat[i-1]||0)*.868)
  }
- return levels
+ smooth(beat,.04)
+ return {levels,curves,hits}
 }
-// Four samples of the same curve travel from the bottom garland to the star.
-// Keep the filter state through pauses, chapter jumps and changes of format.
-function updateTreeLights(at,dt){
- if(reduce.matches){treeLights.fill(0);return}
- const playing=visualScore?.length&&!track.paused&&!track.ended&&track.readyState>=2
+function sampleCurve(curve,seconds){
+ const frame=clip(seconds*SCORE_RATE,0,curve.length-1),i=Math.floor(frame)
+ return blend(curve[i],curve[Math.min(i+1,curve.length-1)],frame-i)
+}
+// The four delayed samples carry a wave up the tree. Keep the filters alive
+// across pauses, chapter jumps and source changes, including on slower phones.
+function follow(current,target,dt,rise,fall,limit){
+ const change=(target-current)*(1-Math.exp(-dt/(target>current?rise:fall)))
+ return current+clip(change,-limit*dt,limit*dt)
+}
+const show={active:0,stars:0,moon:0,curtain:0,shower:0,lanterns:0,rockets:0,name:0,warm:0,lit:0,wind:0,time:0,orbit:0}
+let lastMeter=-1
+function updateMusic(at,dt){
+ const playing=!reduce.matches&&!track.paused&&!track.seeking&&!track.ended&&track.readyState>=2
+ const scored=playing&&visualScore
  for(let i=0;i<4;i++){
-  let target=0
-  if(playing){
-   const frame=clip((at-i*.205)*SCORE_RATE,0,visualScore.length-1)
-   const n=Math.floor(frame)
-   target=blend(visualScore[n],visualScore[Math.min(n+1,visualScore.length-1)],frame-n)
-  }
-  const current=treeLights[i]
-  const response=target>current?.14:.26
-  const change=(target-current)*(1-Math.exp(-dt/response))
-  treeLights[i]=current+clip(change,-1.48*dt,1.75*dt)
+  const level=scored?sampleCurve(visualScore.levels,at-i*.205):0
+  const band=scored?sampleCurve(visualScore.curves[i],at):0
+  treeLights[i]=reduce.matches?0:follow(treeLights[i],level,dt,.14,.26,1.75)
+  bands[i]=reduce.matches?0:follow(bands[i],band,dt,i===3?.045:.084,i===3?.13:.19,i===3?7:3.8)
  }
+ const [bass,mid,high,beat]=bands
+ if(!scored&&lastMeter!==-1){
+  meters.forEach(el=>el.style.removeProperty('transform'));lastMeter=-1
+ }else if(scored&&Math.abs(at-lastMeter)>=.033){
+  const values=[.72*bass+.52*beat,mid,.69*treeLights[0]+.56*beat,high,beat+.24*high]
+  meters.forEach((el,i)=>el.style.transform='scaleY('+(.18+.93*clip(values[i])).toFixed(2)+')')
+  lastMeter=at
+ }
+ // Section cues are tied to the song. Accumulated travel keeps trails, snow
+ // and camera motion continuous even when the listener scrubs the timeline.
+ function cue(key,target,seconds=.42){
+  show[key]=reduce.matches?0:blend(show[key],playing?target:0,1-Math.exp(-dt/(playing?seconds:.28)))
+ }
+ cue('active',wave(0,.35,219,228,at),.23)
+ cue('stars',wave(36,42,64,73,at)+.67*wave(196,202,216,227,at))
+ cue('moon',wave(61,73,85,102,at)+wave(140,149,158,171,at)+wave(185,203,217,231,at),.85)
+ cue('curtain',wave(80,89,137,148,at)+.55*wave(198,207,214,227,at),.65)
+ cue('shower',wave(108,113,141,147,at))
+ cue('lanterns',wave(143,147.5,160.8,166,at))
+ cue('rockets',wave(159,164,194,201,at))
+ cue('name',wave(174,177.5,184.5,188,at),.4)
+ cue('warm',.55*wave(0,9,34,47,at)+.46*wave(139,148,159,168,at)+.93*wave(159,167,194,207,at))
+ cue('lit',.42+.58*step(0,38.5,at)-.68*wave(65,75,81,91,at)-.41*wave(142,146,152,165,at)-step(215,230,at))
+ cue('wind',.56*bass+.31*mid+.13*high,1.85)
+ show.time+=dt*show.active
+ show.orbit+=dt*show.active*(.55+.32*mid+.41*bass+.6*beat)
 }
 function treeLight(height){
  const a=blend(treeLights[0],treeLights[1],height),b=blend(treeLights[1],treeLights[2],height)
@@ -2310,7 +2382,7 @@ function treeLight(height){
 function loadScore(){
  window.yrouLevels=data=>{visualScore=buildVisualScore(atob(data));delete window.yrouLevels;animate()}
  const sheet=document.createElement('script')
- sheet.src='./assets/pulse.js';sheet.fetchPriority='low';sheet.async=true
+ sheet.src='./assets/pulse.js';sheet.fetchPriority='auto';sheet.async=true
  document.head.appendChild(sheet)
 }
 const score=$('#score'),chapters=$('#chapters'),bar=$('.bar')
@@ -2637,6 +2709,158 @@ document.addEventListener('keydown',e=>{
 
 
 
+// Project a single rising spiral through the visible half of the tree.
+// The angle integrates velocity so notes never move individual lights abruptly.
+function drawOrbit(cx,cy,u,visibility=1){
+ const [bass,mid,high,beat]=bands
+ const strength=visibility*clip(.54*show.active+.27*mid+.29*treeLights[0]+.24*show.curtain+.27*show.rockets+.31*beat)
+ if(strength<.01)return
+ ctx.save();ctx.globalCompositeOperation='lighter'
+ const cool=show.curtain+.34*show.stars,t=show.orbit
+ ctx.strokeStyle='rgb('+Math.round(255-92*cool)+','+Math.round(212+38*cool)+','+Math.round(134+121*cool)+')'
+ ctx.lineWidth=clip(u*.064,.7,1.8)
+ const count=vertical?176:240
+ let prev=null
+ for(let i=0;i<count;i++){
+  const h=(i/count+t*.021)%1,a=h*tau*3.24+t
+  const r=(voxel?12.65:10.7)*(1-h)+1.17
+  let x,y,z
+  if(voxel){
+   const p=blockWorld.project(r*sin(a),3.1+h*25.8,r*cos(a))
+   x=p[0];y=p[1];z=step(.994,1.028,p[2])
+  }else{
+   x=cx+u*r*sin(a);y=cy+u*(26*(1-h)+r*cos(a)*.178);z=step(-.24,.23,cos(a))
+  }
+  const sweep=(.5+.5*cos(h*tau*3-t*3.15))**5
+  const alpha=strength*z*wave(0,.043,.95,1,h)*(.48+.3*sweep+.22*sin(i*7.23+t*3))
+  if(alpha<.008){prev=null;continue}
+  if(prev&&h>prev[2]){
+   ctx.globalAlpha=alpha*(.47+.37*mid);ctx.beginPath();ctx.moveTo(prev[0],prev[1]);ctx.lineTo(x,y);ctx.stroke()
+  }
+  prev=[x,y,h]
+  const size=u*(.28+.082*bass+.28*sweep+.24*beat)
+  ctx.globalAlpha=alpha
+  glow(x,y,size*(i%8===0?1.86:1),cool>i/count?3:1)
+  if(i%8===0){
+   ctx.globalAlpha=clip(alpha*(1.6+high));spark(x,y,u*(.33+.35*sweep+.27*high+.23*beat))
+  }
+ }
+ // A soft expanding arc centered on the treetop on prominent attacks.
+ const age=show.time-lastRing
+ if(age>=0&&age<1.14){
+  const r=u*(2.3+5.4*ease(age/1.14))
+  ctx.globalAlpha=strength*wave(0,.16,.28,1.14,age)*.7
+  ctx.beginPath();ctx.ellipse(cx,cy,r,.34*r,-.12,pi*1.06,pi*1.91);ctx.stroke()
+  const a=pi*(1.06+.85*ease(age/1.14))
+  spark(cx+r*cos(a),cy+r*(.34*sin(a)-.12*cos(a)),u*.49)
+ }
+ ctx.restore()
+}
+const starsMap=[[0,0],[.16,.046],[.23,-.1],[.37,-.06],[.51,.16],[.48,.4],[.68,.52],[.86,.4],[.97,.46]]
+const lanterns=Array.from({length:30},(_,i)=>[rnd(),rnd(),.54+rnd()*.65,i])
+function skyVisibility(x,y){
+ // Protect the lettering, with a continuous edge for anything crossing it.
+ const dx=vertical?(x/W-.5)/.42:(x/W-.282)/.253
+ const dy=vertical?(y/H-(voxel?.236:.703))/.16:(y/H-.425)/.285
+ return .28+.72*step(.62,1.1,Math.hypot(dx,dy))
+}
+function drawMusicSky(){
+ const t=show.time,[bass,mid,high,beat]=bands
+ const unit=clip(Math.min(W,H)/730,.66,1.68)
+ ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineCap='round'
+ // Give the lake's cached background a moving band of reflected sky, too.
+ if(!voxel){
+  const water=H*(vertical?.57:.87)
+  ctx.globalAlpha=show.active*(.16+.29*mid+.18*beat)
+  ctx.save();ctx.translate(W*(vertical?.5:.706),water);ctx.scale(1,.145)
+  glow(0,0,W*.27,0);ctx.restore()
+  if(show.moon>.01){
+   const x=W*(vertical?.837:.503),y=H*(vertical?.163:.18),r=unit*28
+   ctx.save()
+   ctx.globalAlpha=show.moon*(.57+.31*mid);glow(x,y,r*4.3,3)
+   ctx.globalAlpha=show.moon
+   ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.clip()
+   ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.arc(x-.48*r,y-.24*r,r*.94,0,tau)
+   ctx.fillStyle='#d8ecff';ctx.fill('evenodd');ctx.restore()
+  }
+  if(show.curtain>.01||show.stars>.01){
+   for(let i=0;i<68;i++){
+    const x=W*i/67,y=H*(.19+.089*sin(i*.095+t*.28)+.025*sin(i*.29-t*.36))
+    ctx.globalAlpha=(.34*show.curtain+.15*show.stars)*(.55+.34*mid+.26*sin(i*18.3+t))
+    ctx.save();ctx.translate(x,y);ctx.scale(1,4);glow(0,0,Math.min(W*.062,H*.056),i%3?3:7);ctx.restore()
+   }
+  }
+ }
+ // Bright points react to treble, while the wider haloes follow the melody.
+ for(let i=0;i<(vertical?22:36);i++){
+  const f=(t*(.055+(i%5)*.008)+i*.167)%1
+  const x=(.042+.91*((i*.618034)%1)+.023*sin(t*.38+i))*W
+  const y=H*(.12+(vertical&&voxel?.49:.31)*((i*.42317+i*i*.0139)%1)-.062*f)
+  const strength=sin(pi*f)**2*(.48+.49*sin(i*2.4+t*2.7)**2)
+  const radius=unit*(6+10*high+8*beat)*(i%4===0?1.5:.9)
+  ctx.globalAlpha=skyVisibility(x,y)*clip(strength*(.45*show.active+.36*mid+.54*high+.52*beat))
+  glow(x,y,radius,i%3?3:1)
+  spark(x,y,radius*.53,i%3?2:1)
+ }
+ if(show.stars>.01){
+  const len=vertical?W*.34:Math.min(W*.193,H*.3)
+  const left=vertical?W*.047:W*.968-len,top=H*(vertical?(voxel?.449:.125):.164)
+  let x,y
+  for(let i=0;i<starsMap.length;i++){
+   const [u,v]=starsMap[i]
+   const px=left+u*len,py=top+len*(v+.042*sin(t*.42+i))
+   ctx.globalAlpha=clip(show.stars*(1.72+.28*mid)-i*.11)
+   if(i){
+    ctx.strokeStyle='#ffde9bc2';ctx.lineWidth=unit*1.26;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(px,py);ctx.stroke()
+   }
+   glow(px,py,unit*(16+11*mid),1);spark(px,py,unit*(6+2*cos(i+t)+3*high+3*beat))
+   x=px;y=py
+  }
+ }
+ if(show.shower>.01){
+  const span=Math.min(W,H*1.34)
+  for(let i=0;i<13;i++){
+   const f=(t*(.32+.014*i)+i*.127)%1
+   const x=W*((i*.618+.04)%1)+span*(.34-.75*f),y=H*(-.13+(vertical?.78:.68)*f)
+   const dx=span*.17,dy=H*(vertical?.177:.154)
+   const trail=ctx.createLinearGradient(x,y,x+dx,y-dy)
+   trail.addColorStop(0,i%2?'#fff0ad':'#9cfaff');trail.addColorStop(1,'#d4dcff00')
+   ctx.globalAlpha=skyVisibility(x,y)*clip(sin(pi*f)**2*show.shower*(.73+high*.61+beat*.48))
+   ctx.strokeStyle=trail;ctx.lineWidth=unit*(1.42+i%2+.65*beat)
+   ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+dx,y-dy);ctx.stroke()
+   glow(x,y,unit*(19+10*high),i%2?1:3);spark(x,y,unit*(5.5+3.5*beat))
+  }
+ }
+ if(show.lanterns>.01)for(const [u,v,r,i] of lanterns){
+  const f=(v+t*(.033+.014*r))%1
+  const x=(u+sin(i*2.54+f*4)*.056)*W,y=H*((vertical?.89:.8)-f*.87)
+  const opacity=show.lanterns*wave(0,.13,.83,1,f)*skyVisibility(x,y)*(.74+.35*mid+.24*beat)
+  lantern(x,y,r*clip(H*.014,6,18)*(1.22-.71*f)*(.96+.14*bass),clip(opacity))
+ }
+ ctx.restore()
+}
+// Consume only crossed peaks. Seeking or resuming never replays skipped bursts.
+let lastMusic=-1,lastShot=-10,lastRing=-10
+function musicEvents(at,visible){
+ const previous=lastMusic
+ lastMusic=at
+ if(at<previous||at-previous>.32){lastShot=-10;return}
+ if(!visible||reduce.matches||track.paused||track.seeking||at<=previous)return
+ let accent=0
+ if(visualScore){
+  const end=Math.min(Math.floor(at*SCORE_RATE),visualScore.hits.length-1)
+  for(let i=Math.floor(previous*SCORE_RATE)+1;i<=end;i++)accent=Math.max(accent,visualScore.hits[i])
+ }
+ if(accent>.47&&show.time-lastRing>1.23)lastRing=show.time
+ const opening=previous<phases[1][0]&&at>=phases[1][0]
+ if(opening||(stage===6&&accent>.54&&at-lastShot>1.16)){
+  lastShot=at
+  const left=fireIndex%2
+  const x=vertical?(left?.18:.82)+(rnd()-.5)*.11:left?(fireIndex%4===1?.107:.474)+rnd()*.045:.827+rnd()*.08
+  const y=vertical?(voxel?.469+rnd()*.075:.17+rnd()*.16):.136+rnd()*.128
+  burst(x*W,y*H,.77+.33*bands[0]+.34*accent,fireIndex%4===0,true)
+ }
+}
 // Lowercase yrou, including the descending tail of y.
 const tinyName=[
  'x...x.x.xxx..xxx..x...x',
@@ -2646,39 +2870,44 @@ const tinyName=[
  '....x.x......xxx...xxxx',
  'x...x..................',
  '.xxx...................']
-let rolling=false,shineText=false,weatherTime=0
+let rolling=false,shineText=false,weatherTime=0,snowTime=0
 function atmosphere(t){
  const at=track.currentTime
  updateScore(at)
  const dt=clip(t-sceneTick,0,.065)
  sceneTick=t
- updateTreeLights(at,dt)
- if(!reduce.matches)weatherTime+=dt
+ updateMusic(at,dt)
+ if(!reduce.matches){weatherTime+=dt;snowTime+=dt*(1+.32*show.wind)}
  const ambient=reduce.matches?0:weatherTime
  const smooth=reduce.matches?1:1-Math.exp(-dt*7.8)
  const smoothMove=reduce.matches?1:1-Math.exp(-dt*(pointers.size?23:11))
  spin+=(spinGoal-spin)*smoothMove;lift+=(liftGoal-lift)*smoothMove;zoom+=(zoomGoal-zoom)*smoothMove
  freeBlend+=((viewMode?1:0)-freeBlend)*smooth
  rolling=Math.abs(freeBlend-(viewMode?1:0))+Math.abs(spinGoal-spin)+Math.abs(liftGoal-lift)+Math.abs(zoomGoal-zoom)>.002
- // Weather, camera, moon and aurora have their own continuous clock.
- // Changing a song chapter never changes the viewpoint or spawns effects.
+ const visible=mode()==='greeting'&&!viewMode&&!whisper
+ musicEvents(at,visible)
  if(voxel){
   if(viewMode)studioInset=viewMode==='decorate'?172:122
   const cycle=ambient*tau/248
-  const yaw=spin+blend(.17+.155*sin(2*cycle),.175,freeBlend)
-  const elevation=lift+blend(.042+.02*sin(cycle*3),.136,freeBlend)
+  const yaw=spin+blend(.17+.155*sin(2*cycle)+.124*sin(show.time*tau/116),.175,freeBlend)
+  const elevation=lift+blend(.042+.02*sin(cycle*3)+.029*show.moon,.136,freeBlend)
   const sceneSize=vertical?Math.min(H*(H<710?.0119:.01272),W*.031):Math.min(H*.02185,W*.034)
   const studioSize=vertical?Math.min(W*.0353,(H-studioInset)*.0255):Math.min(W*.031,H*.0205)
-  const u=blend(sceneSize,studioSize,freeBlend)*zoom
+  const u=blend(sceneSize*(1+.017*show.stars+.018*show.curtain-.026*show.rockets),studioSize,freeBlend)*zoom
   const cx=blend(W*(vertical?.5:.712),W*.5,freeBlend)
   const cy=blend(H*(vertical?.636:.461),H*(vertical?.435:.432),freeBlend)
   const relit=relight?wave(0,.42,2.6,4.4,t-relight):0
   blockWorld.render({yaw,tilt:elevation,centerX:cx,centerY:cy,unit:u,t:ambient,relit})
   star=blockWorld.project(0,29.31,0)
   ctx.globalCompositeOperation='lighter'
-  ctx.globalAlpha=.32+.32*treeLights[3]+.18*relit
-  glow(star[0],star[1],u*4.8,0)
- }else particles.render(t)
+  ctx.globalAlpha=clip(.32+.34*treeLights[3]+.18*relit+.38*bands[3])
+  glow(star[0],star[1],u*(4.8+1.62*bands[2]),0)
+  if(visible)drawOrbit(star[0],star[1],u)
+ }else{
+  particles.render(t)
+  if(visible)particles.drawOrbit()
+ }
+ if(visible&&show.active>.005)drawMusicSky()
  if(whisper){
   const age=t-whisper.t
   const q=reduce.matches?(vertical?.735:.46):1-(1-clip(age/10))**2
@@ -2696,8 +2925,8 @@ function atmosphere(t){
   ctx.fillStyle='#ffe4a4';ctx.fillText(whisper.text,px,y+48,span-16)
   if(age>9.25)endWish()
  }
- const nameLevel=wave(0,1.88,7.4,8.65,t-flashTime)
- const lightName=!whisper&&nameLevel>.01&&mode()==='greeting'&&!viewMode
+ const nameLevel=Math.max(wave(0,1.88,7.4,8.65,t-flashTime),show.name)
+ const lightName=!whisper&&nameLevel>.045&&mode()==='greeting'&&!viewMode
  if(lightName!==shineText){shineText=lightName;root.classList.toggle('skyName',lightName)}
  if(lightName){
   const size=vertical?Math.min(W*.034,H*.017):Math.min(W*.018,H*.03)
@@ -2707,7 +2936,7 @@ function atmosphere(t){
    if(p!== 'x')return
    const k=clip(nameLevel*1.38-i*.016)
    const u=x+(i-(row.length-1)/2)*size+(1-k)*W*.12*cos(i+j*8.33),v=y+(j-(tinyName.length-1)/2)*size+(1-k)*H*.32*sin(j*3.6+i)
-   ctx.globalAlpha=k*.9;glow(u,v,size*1.67,0)
+   ctx.globalAlpha=k*.84;glow(u,v,size*(1.55+.45*bands[1]+.48*bands[3]),0)
    ctx.globalAlpha=k;ctx.fillStyle='#ffedaa';ctx.fillRect(u-size*.34,v-size*.34,size*.68,size*.68)
    if((j*4+i)%7===0)spark(u,v,size*.825)
   }))
@@ -2768,7 +2997,7 @@ track.addEventListener('seeked',animate)
 initVillage()
 addEventListener('resize',()=>{resizePending=true;animate()});resize();animate()
 if(track.paused)startTrack(true)
-setTimeout(loadScore,450)
+loadScore()
 })()
 
 
