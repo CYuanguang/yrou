@@ -872,7 +872,28 @@ function sampleFrame(dt){
  const next=mean>23?Math.max(.72,budget-.14):mean<15?Math.min(1,budget+.07):budget
  if(next!==budget){budget=next;sizeVillage()}
 }
-const flakes=Array.from({length:620},()=>({x:rnd(),y:rnd(),z:rnd()**2,s:rnd()*tau}))
+// Small irregular crystals on a local pixel grid. Both renderers use these
+// silhouettes. Padding keeps opposite edges separate at reduced sizes.
+const snowShapes=[
+ ['..#..','.###.','#####','..##.','..#..'],
+ ['.....','.###.','####.','.####','..#..'],
+ ['.#..#','.###.','#####','.###.','#..#.'],
+ ['..#..','.###.','#####','.###.','..#..'],
+ ['.....','..##.','.###.','.##..','.....']
+]
+const snowTile=16
+const snowAtlas=document.createElement('canvas')
+snowAtlas.width=snowTile*snowShapes.length;snowAtlas.height=snowTile
+const icePaint=snowAtlas.getContext('2d')
+snowShapes.forEach((rows,i)=>rows.forEach((row,y)=>[...row].forEach((cell,x)=>{
+ if(cell!=='#')return
+ icePaint.fillStyle=(x+y+i)%5===0?'#dceaff':'#f6fbff'
+ icePaint.fillRect(i*snowTile+3+x*2,3+y*2,2,2)
+})))
+const flakes=Array.from({length:760},(_,i)=>({
+ x:rnd(),y:rnd(),z:rnd()**2,s:rnd()*tau,axis:rnd()*tau,
+ spin:(.66+rnd()*1.1)*(i%2?1:-1),sway:.64+rnd()*.87,shape:i%snowShapes.length
+}))
 function resize(){
  W=field.clientWidth;H=field.clientHeight;vertical=portrait.matches
  ratio=Math.min(2.5,devicePixelRatio||1,Math.sqrt(4000000/(W*H)))
@@ -1023,28 +1044,32 @@ glow(X,Y,L*.19,1);halo(c,X,Y,L*.32,2,'#ffca6caa');c.globalAlpha=1
  return {prepare,resize,render,hit,turn,button,drag:dx=>{rotGoal+=dx*.012}}
 }
 
-// The flat starlight scene and the non-WebGL fallback use the same small
-// stepped silhouettes and wind as the 3D scene, with depth-scaled drift.
+// Tilt the snow in the starlight scene using the same independent flutter
+// and tumble as the village, with nearer flakes crossing the frame faster.
 function snow(t){
- const count=vertical?235:Math.min(flakes.length,Math.ceil(W*H/1950))
- const wind=2.6*sin(t*.23)+.52*sin(t*.68)
- const unit=Math.min(1.35,Math.max(.7,H/820))
+ const count=vertical?310:Math.min(flakes.length,Math.ceil(W*H/1520))
+ const unit=clip(H/800,.64,1.45)
+ ctx.save()
  ctx.globalCompositeOperation='source-over'
  for(let i=0;i<count;i++){
-  const {x,y,z,s}=flakes[i]
-  const depth=.43+1.62*z
-  const py=((y+t*(27+12*sin(s))*depth*unit/(H+40))%1)*(H+40)-20
-  const drift=(wind+sin(s+t*.88)*.69+.26*sin(s*2+t*1.24))*13*depth
-  const px=((x*(W+40)+W+40+drift)%(W+40))-20
-  const r=(.68+.48*cos(s*2)+2.8*z)*unit
-  const edge=1-step(.15,.9,Math.hypot((px-wreath.x)/wreath.r,(py-wreath.y)/wreath.r))
-  ctx.globalAlpha=(.37+.45*z)*(1-.52*edge)*(.9+.1*sin(s+t*1.6))
-  ctx.fillStyle=i%4?'#e5f3ff':'#bddaff'
-  if(r>2.55&&i%3){
-   ctx.fillRect(px-r,py-r/3,2*r,2*r/3)
-   ctx.fillRect(px-r/3,py-r,2*r/3,2*r)
-  }else ctx.fillRect(px-r*.56,py-r*.56,r*1.12,r*1.12)
+  const {x,y,z,s,axis,spin,sway,shape}=flakes[i]
+  const depth=.52+1.68*z,phase=s+t*sway
+  const py=((y+(t*(23+7*sin(axis))+.95*sin(2*phase)+3)*depth*unit/(H+60))%1)*(H+60)-30
+  const drift=(7*sin(t*.29)+13*sin(phase)+4*cos(phase*1.71+axis))*depth*unit
+  const px=((x*(W+60)+W+60+drift)%(W+60))-30
+  const diameter=(2.3+6.4*z+1.1*cos(s))*unit
+  const tilt=cos(axis+t*spin+.39*sin(phase))
+  const fade=step(.15,.96,Math.hypot((px-wreath.x)/wreath.r,(py-wreath.y)/wreath.r))
+  ctx.globalAlpha=(.46+.46*z)*(.46+.54*fade)*(.69+.31*Math.abs(tilt))
+  ctx.save()
+  ctx.imageSmoothingEnabled=diameter<6
+  ctx.translate(px,py);ctx.rotate(s+.58*sin(phase)+t*spin*.29)
+  ctx.scale(1,Math.sign(tilt||1)*Math.max(.105,Math.abs(tilt)))
+  const size=diameter*1.6
+  ctx.drawImage(snowAtlas,shape*snowTile,0,snowTile,snowTile,-size/2,-size/2,size,size)
+  ctx.restore()
  }
+ ctx.restore()
 }
 
 // Spark trails use initial velocity, linear drag and gravity.
@@ -1457,70 +1482,75 @@ function createVillage(canvas){
   float halo=.053*f*f/(r+.056);
   result=vec4(col*halo,1.);
  }`)
- // Snow lives in world coordinates. Each flake has a constant settling speed
- // and a small individual wobble on top of the shared, slowly changing wind.
+ // Give each crystal a world-space plane. Roll within that plane while its
+ // normal tumbles around an independent axis. Never turn it to face the lens.
  const snowfall=program(`
   uniform highp sampler2D roof;
-  out vec4 flake;
-  out float pixels;
-  out float shape;
+  out vec2 snowUV;
+  flat out vec4 light;
   float randomAt(uint n){
    n=(n^(n>>16u))*0x7feb352du;
    n=(n^(n>>15u))*0x846ca68bu;
    return float(n^(n>>16u))*(1./4294967296.);
   }
   void main(){
-   uint seed=uint(gl_VertexID)*8u;
+   uint seed=uint(gl_InstanceID)*16u;
    float time=motion.x,kind=randomAt(seed+4u),phase=randomAt(seed+5u)*6.283185;
-   float speed=1.55+1.15*randomAt(seed+3u)+.48*kind;
-   float y=mod(76.*randomAt(seed+2u)-time*speed,76.);
+   float axis=randomAt(seed+6u)*6.283185;
+   float sway=phase+time*(.64+.87*randomAt(seed+7u));
+   float spin=(.66+1.10*randomAt(seed+8u))*(randomAt(seed+9u)<.5?-1.:1.);
+   float tilt=axis+time*spin+.39*sin(sway);
+   float speed=1.12+1.03*randomAt(seed+3u)+.41*kind;
+   float y=mod(76.*randomAt(seed+2u)-time*speed-.13*sin(2.*sway),76.);
    vec2 origin=vec2(randomAt(seed),randomAt(seed+1u))*184.-92.;
-   float breeze=2.6*sin(time*.23)+.52*sin(time*.68);
-   vec2 drift=vec2(breeze+.69*sin(phase+time*.88)+.26*sin(phase*2.+time*1.24),
-                   1.35*sin(time*.32+1.)+.53*cos(phase+time*.77));
-   vec2 xz=origin+drift*(.82+.26*kind);
+   vec2 localDrift=vec2(.81*sin(sway)+.25*cos(1.71*sway+axis),.67*cos(.83*sway+axis));
+   vec2 drift=mat2(cos(axis),sin(axis),-sin(axis),cos(axis))*localDrift;
+   vec2 xz=origin+drift*(.67+.66*kind)+vec2(.44*sin(.29*time),.31*cos(.38*time));
    vec3 p=vec3(xz.x,y,xz.y);
    vec4 projected=proj(p);
-   gl_Position=projected;
-   float w=max(.1,projected.w);
-   if(w<.5||w>2.2||any(greaterThan(abs(projected.xy),vec2(w*1.04)))){
-    gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;
-   }
-   // A top-down depth map stops snow at the first roof, branch or gift.
+   float w=projected.w;
+   gl_Position=vec4(2.,2.,2.,1.);
+   if(w<.19||w>1.98||any(greaterThan(abs(projected.xy),vec2(w*1.09))))return;
    float surface=0.;
    if(max(abs(xz.x),abs(xz.y))<63.9){
     surface=max(0.,(.75-textureLod(roof,xz/128.+.5,0.).r)*64.);
    }
    float clearance=y-surface;
-   if(clearance<-.32){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
-   float diameter=(.076+.186*kind*kind)*(1.+.28*motion.w);
-   float size=diameter*motion.y/w*(1.+.31*(1.-smoothstep(.5,.92,w)));
-   gl_PointSize=clamp(size+2.,3.,32.);
-   pixels=gl_PointSize;
-   shape=kind;
-   float alpha=smoothstep(.5,.65,w)*(1.-smoothstep(.96,2.20,w));
-   alpha*=smoothstep(-.32,.22,clearance)*(1.-smoothstep(69.,76.,y));
-   alpha*=(.58+.34*kind)*(.94+.06*sin(phase+1.24*time));
+   if(clearance<-.16)return;
+   float heading=randomAt(seed+11u)*6.283185+.54*sin(sway)+.29*time*spin;
+   vec3 tangent=vec3(cos(heading),0.,sin(heading));
+   vec3 bitangent=vec3(-sin(heading)*sin(tilt),cos(tilt),cos(heading)*sin(tilt));
+   float roll=randomAt(seed+12u)*6.283185+spin*time*.37+.41*sin(sway*.82);
+   vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)-.5;
+   float tile=float(gl_InstanceID % ${snowShapes.length});
+   snowUV=vec2((corner.x+.5+tile)/float(${snowShapes.length}),corner.y+.5);
+   vec2 q=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*corner;
+   float diameter=(.184+.235*kind)*(1.+.25*motion.w);
+   vec3 offset=(q.x*tangent+q.y*bitangent)*diameter*1.6;
+   gl_Position=proj(p+offset);
+   // Let nearby flakes pass the normal clipping plane without cutting them
+   // in half. Their opacity reaches zero before they reach the camera.
+   gl_Position.z=max(gl_Position.z,-.998*gl_Position.w);
+   float alpha=smoothstep(.19,.38,w)*(1.-smoothstep(1.08,1.98,w));
+   alpha*=smoothstep(-.16,.21,clearance)*(1.-smoothstep(68.,76.,y));
    vec2 uv=projected.xy/w*.5+.5;
    vec2 textArea=motion.w>.5?(uv-vec2(.5,.74))/vec2(.42,.19):(uv-vec2(.28,.55))/vec2(.27,.34);
-   alpha*=mix(1.,.32+.68*smoothstep(.55,1.05,length(textArea)),motion.z);
-   // Cold fill in the distance, warm reflections close to the lights.
+   alpha*=mix(1.,.38+.62*smoothstep(.54,1.08,length(textArea)),motion.z);
    float lit=exp(-abs(length(xz)-max(1.,11.-.33*y))*.56)*(1.-smoothstep(24.,32.,y));
-   vec3 color=mix(vec3(.70,.833,1.),vec3(.97,.99,1.),1.-smoothstep(.48,1.57,w));
-   flake=vec4(mix(color,vec3(1.,.905,.72),lit*.86),alpha*min(1.,size));
+   vec3 color=mix(vec3(.74,.84,1.),vec3(1.),1.-smoothstep(.44,1.48,w));
+   float facing=abs(dot(cross(tangent,bitangent),vec3(cam.y*cam.z,cam.w,cam.x*cam.z)));
+   light=vec4(mix(color,vec3(1.,.92,.79),lit*.62),alpha*(.86+.14*facing));
   }`,`
-  in vec4 flake;
-  in float pixels;
-  in float shape;
+  uniform highp sampler2D crystal;
+  in vec2 snowUV;
+  flat in vec4 light;
   out vec4 result;
   void main(){
-   vec2 d=abs(gl_PointCoord-.5)*pixels;
-   float r=(pixels-2.)*.5;
-   float box=max(d.x,d.y);
-   float crossShape=max(box, min(d.x,d.y)+r*.55);
-   float cut=mix(box,crossShape,smoothstep(3.7,6.1,pixels)*smoothstep(.46,.68,shape)*(1.-smoothstep(.82,.96,shape)));
-   float mask=1.-smoothstep(r-.52,r+.52,cut);
-   result=vec4(flake.rgb,flake.a*mask);
+   // Only the coverage fades as the small crystals turn edge-on. Avoid
+   // dark edges from transparent pixels entering the filtered colour twice.
+   vec4 ice=texture(crystal,snowUV,-.28);
+   vec3 albedo=min(vec3(1.),ice.rgb/max(ice.a,.001));
+   result=vec4(light.rgb*albedo,light.a*min(1.,ice.a*1.16));
   }`)
   // Sixteen samples on each face. Draw the timber, needles, masonry and snow
  // from small, repeating patterns so nearest filtering stays crisp up close.
@@ -2021,6 +2051,14 @@ function createVillage(canvas){
  gl.bindFramebuffer(gl.FRAMEBUFFER,null)
  gl.useProgram(snowfall.p)
  gl.uniform1i(gl.getUniformLocation(snowfall.p,'roof'),4)
+ gl.activeTexture(gl.TEXTURE5)
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,snowAtlas)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LEVEL,3)
+ gl.generateMipmap(gl.TEXTURE_2D)
+ gl.uniform1i(gl.getUniformLocation(snowfall.p,'crystal'),5)
  gl.activeTexture(gl.TEXTURE0)
  const overhead=gl.getUniformLocation(shadowPass.p,'overhead')
  let shadowDirty=true
@@ -2116,7 +2154,7 @@ function createVillage(canvas){
   use(shine);flares.draw(3);bright.draw(3)
   gl.bindVertexArray(null);use(snowfall)
   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
-  gl.drawArrays(gl.POINTS,0,11520)
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,14800)
   gl.disable(gl.BLEND);gl.depthMask(true);gl.bindVertexArray(null)
  }
  // Upload the tree once. One additive point draw covers all needles, garlands
